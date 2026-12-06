@@ -4,21 +4,18 @@
     state: present
     disablerepo: "epel"
 
+- name: Install Vault Agent and issue the edge certificate
+  ansible.builtin.import_tasks: ../common/install_vault_agent.yml
+
 - name: Deploy HAProxy configuration file
   ansible.builtin.template:
     src: ../../templates/haproxy.cfg.j2
     dest: /etc/haproxy/haproxy.cfg
     owner: root
-    group: root
-    mode: '0644'
+    group: haproxy
+    mode: '0640'
+    validate: haproxy -c -f %s
   notify: Restart HAProxy
-
-- name: Ensure firewalld allows PostgreSQL port
-  ansible.builtin.firewalld:
-    port: "{{ postgres.postgres_db_port }}/tcp"
-    permanent: true
-    state: enabled
-    immediate: true
 
 - name: Allow HAProxy to make network connections (SELinux)
   ansible.builtin.seboolean:
@@ -45,4 +42,3 @@
     permanent: yes
     state: enabled
     immediate: yes
-    

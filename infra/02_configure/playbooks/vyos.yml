@@ -2,11 +2,11 @@
   hosts: host
   gather_facts: false
   connection: ansible.netcommon.network_cli
-  vars:
-    ansible_network_os: vyos.vyos.vyos
   vars_files:
     - ../../../config/common.yml
-    - ../../../config/services/vyos.yml
+    - ../../../config/services/vyos.yml  
+  vars:
+    ansible_network_os: vyos.vyos.vyos
 
   tasks:
     - name: Wait for ssh to accept connections

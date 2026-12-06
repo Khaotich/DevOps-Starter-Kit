@@ -1,6 +1,6 @@
 - name: Get Keycloak administrator token
   ansible.builtin.uri:
-    url: "http://{{ sso.keycloak_service_name }}.{{dns_prefix}}.{{ dns_domain }}/realms/master/protocol/openid-connect/token"
+    url: "{{ keycloak_url }}/realms/master/protocol/openid-connect/token"
     method: POST
     body_format: form-urlencoded
     body:
@@ -18,7 +18,7 @@
   community.general.keycloak_client:
     auth_client_id: "admin-cli"
     token: "{{ keycloak_token_response.json.access_token }}"
-    auth_keycloak_url: "http://{{ sso.keycloak_service_name }}.{{dns_prefix}}.{{ dns_domain }}"
+    auth_keycloak_url: "{{ keycloak_url }}"
     auth_realm: "master"
     realm: "{{ sso.keycloak_realm }}"
     client_id: "{{ vault.vault_client_id }}"
@@ -29,11 +29,12 @@
     secret: "{{ vault_secrets['keycloak']['client_secret'] }}"
     standard_flow_enabled: true
     direct_access_grants_enabled: false
-    root_url: "http://{{ vault.vault_service_name }}.{{dns_prefix}}.{{ dns_domain }}"
+    root_url: "https://{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"
     base_url: "/ui/vault/auth/oidc/oidc/callback"
     redirect_uris:
-      - "http://{{ vault.vault_service_name }}.{{dns_prefix}}.{{ dns_domain }}/ui/vault/auth/oidc/oidc/callback"
-      - "http://{{ vault.vault_service_name }}.{{dns_prefix}}.{{ dns_domain }}:8250/oidc/callback"
+      - "https://{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }}/ui/vault/auth/oidc/oidc/callback"
+      - "http://127.0.0.1:8250/oidc/callback"
+      - "http://localhost:8250/oidc/callback"
     web_origins:
-      - "http://{{ vault.vault_service_name }}.{{dns_prefix}}.{{ dns_domain }}"
+      - "https://{{ vault.vault_service_name }}.{{dns_prefix}}.{{ dns_domain }}"
     state: "present"

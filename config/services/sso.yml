@@ -19,4 +19,5 @@ keycloak_db_name: "keycloak"
 keycloak_db_user: "keycloak"
 keycloak_service_name: "keycloak"
 keycloak_realm: "master"
-keycloak_port: 8080
+keycloak_port: 8443
+keycloak_tls_dir: /etc/keycloak/tls

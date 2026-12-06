@@ -1,6 +1,7 @@
 version: '3'
 
 includes:
+  pki: tasks/pki.yml
   packer: tasks/packer.yml
   terragrunt: tasks/terragrunt.yml
   ansible: tasks/ansible.yml
@@ -14,26 +15,39 @@ tasks:
   remove-secrets:
     desc: "Remove decrypted secrets file"
     cmds:
-      - rm -f /dev/shm/secrets.yml
+      - rm -f /dev/shm/secrets.yml /dev/shm/vault_root_token
 
   prebootstrap:
     desc: "Pre-bootstrap the infrastructure"
     cmds:
       - task: terragrunt:validate-00-prerequisites
-      - task: terragrunt:validate-00-prerequisites
       - task: terragrunt:apply-00-prebootstrap
 
   bootstrap:
+    preconditions:
+      - sh: test -n "$PKI_ROOT_PASS"
+        msg: "export PKI_ROOT_PASS=... (root CA key passphrase)"
+      - sh: test -f ../pki/root.crt
+        msg: "run: task pki:root"
     desc: "Bootstrap the infrastructure (Packer -> Terragrunt -> Ansible)"
     cmds:
-      # - task: packer:all
       - task: ansible:00-ansible-prepare
+      # - task: packer:all
       - task: terragrunt:validate-01-network
       - task: terragrunt:apply-01-network
       - task: ansible:01-network
+      - task: terragrunt:validate-01-dns
+      - task: terragrunt:apply-01-dns
       - task: terragrunt:validate-02-core-services
       - task: terragrunt:apply-02-core-services
+      - task: ansible:vault
+      - task: terragrunt:apply-02a-vault-config
       - task: ansible:02-core-services
+      - task: terragrunt:validate-02c-postgres-config
+      - task: terragrunt:apply-02c-postgres-config
+      - task: ansible:sso
+      - task: terragrunt:validate-02b-vault-oidc
+      - task: terragrunt:apply-02b-vault-oidc
 
   bootstrap-destroy:
     desc: "Destroy all infrastructure and clean up state"

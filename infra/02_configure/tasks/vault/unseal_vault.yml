@@ -1,6 +1,6 @@
 - name: Unseal Vault
   community.hashi_vault.vault_write:
-    url: "http://{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"
+    url: "{{ vault_url }}"
     token: "{{ vault_root_token }}"
     path: "sys/unseal"
     data:

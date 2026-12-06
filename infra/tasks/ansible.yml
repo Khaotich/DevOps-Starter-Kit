@@ -22,19 +22,6 @@ tasks:
     cmds:
       - ansible-playbook playbooks/haproxy.yml
   
-
-  dns:
-    desc: "DNS Configure"
-    dir: '{{.ANSIBLE_DIR}}'
-    cmds:
-      - ansible-playbook playbooks/dns.yml
-
-  haproxy:
-    desc: "HAProxy Configure"
-    dir: '{{.ANSIBLE_DIR}}'
-    cmds:
-      - ansible-playbook playbooks/haproxy.yml
-  
   postgres:
     desc: "Postgres Configure"
     dir: '{{.ANSIBLE_DIR}}'
@@ -47,11 +34,11 @@ tasks:
     cmds:
       - ansible-playbook playbooks/vault.yml
 
-  vault-oidc:
-    desc: "Vault OIDC Configure"
+  vault-agent:
+    desc: "Vault Agent on the Vault host (after terragrunt:apply-02a-vault-config)"
     dir: '{{.ANSIBLE_DIR}}'
     cmds:
-      - ansible-playbook playbooks/vault_oidc.yml
+      - ansible-playbook playbooks/vault_agent.yml
 
   sso:
     desc: "SSO Configure"
@@ -70,12 +57,10 @@ tasks:
     cmds:
       - task: vyos
       - task: dns
-      - task: haproxy
 
   02-core-services:
-    desc: "Run format, validation, apply and configure sequentially"
+    desc: "Core services (run AFTER terragrunt:apply-02a-vault-config)"
     cmds:
-      - task: vault
+      - task: vault-agent
+      - task: haproxy
       - task: postgres
-      - task: sso
-      - task: vault-oidc

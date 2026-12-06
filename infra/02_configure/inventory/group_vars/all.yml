@@ -1,0 +1,2 @@
+vault_url: "https://{{ vault.hostname }}.{{ dns_domain }}:{{ vault.vault_port }}"
+keycloak_url: "https://{{ sso.keycloak_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"

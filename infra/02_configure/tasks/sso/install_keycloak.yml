@@ -24,6 +24,9 @@
     system: yes
     state: present
 
+- name: Install Vault Agent and issue the Keycloak certificate
+  ansible.builtin.import_tasks: ../common/install_vault_agent.yml
+
 - name: Download and unarchive Keycloak release
   ansible.builtin.unarchive:
     src: "https://github.com/keycloak/keycloak/releases/download/{{ sso.keycloak_version }}/keycloak-{{ sso.keycloak_version }}.tar.gz"
@@ -49,13 +52,17 @@
     marker: "# {mark} ANSIBLE MANAGED BLOCK #"
     block: |
       db=postgres
-      db-url=jdbc:postgresql://{{ postgres.hostname }}.{{ dns_domain }}:{{ postgres.postgres_db_port }}/{{ sso.keycloak_db_name }}
-      db-username={{ sso.keycloak_db_name }}
+      db-url=jdbc:postgresql://{{ postgres.hostname }}.{{ dns_domain }}:{{ postgres.postgres_db_port }}/{{ sso.keycloak_db_name }}?sslmode=verify-full&sslrootcert=/etc/pki/ca-trust/source/anchors/lab-root-ca.pem
+      db-username={{ sso.keycloak_db_user }}
       db-password={{ vault_secrets['keycloak']['db_password'] }}
-      http-enabled=true
-      http-port={{ sso.keycloak_port }}
-      https-port=8443
-      hostname-strict=false
+      http-enabled=false
+      https-port={{ sso.keycloak_port }}
+      https-certificate-file={{ sso.keycloak_tls_dir }}/tls.crt
+      https-certificate-key-file={{ sso.keycloak_tls_dir }}/tls.key
+      https-protocols=TLSv1.3,TLSv1.2
+      hostname=https://{{ sso.keycloak_service_name }}.{{ dns_prefix }}.{{ dns_domain }}
+      proxy-headers=xforwarded
+  notify: Restart Keycloak
 
 - name: Build optimized Keycloak distribution (kc.sh build)
   ansible.builtin.command:

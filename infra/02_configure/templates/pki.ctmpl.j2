@@ -1,0 +1,6 @@
+{% set o = '{{' %}{% set c = '}}' %}
+{{ o }}- with pkiCert "pki_int/issue/lab-servers" "common_name={{ item.cn }}" "alt_names={{ item.alt_names | join(',') }}" "ip_sans={{ item.ip_sans | join(',') }}" "ttl=72h" -{{ c }}
+{% for f in item.outputs %}
+{{ o }} {{ f.expr }} | writeToFile "{{ f.path }}" "{{ f.owner }}" "{{ f.group }}" "{{ f.mode }}" {{ c }}
+{% endfor %}
+{{ o }}- end -{{ c }}

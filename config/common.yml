@@ -64,7 +64,7 @@ dns_servers:
   - "10.0.0.5"
   - "1.1.1.1"
 
-dns_domain: "local"
+dns_domain: "internal"
 dns_prefix: "sys"
 
 timezone: "Europe/Warsaw"

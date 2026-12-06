@@ -1,0 +1,79 @@
+- name: Install unzip
+  ansible.builtin.dnf: { name: unzip, state: present }
+
+- name: Is the vault binary present?
+  ansible.builtin.stat: { path: /usr/local/bin/vault }
+  register: vault_bin
+
+- name: Download Vault with checksum verification
+  ansible.builtin.get_url:
+    url: "https://releases.hashicorp.com/vault/{{ vault.vault_version }}/vault_{{ vault.vault_version }}_linux_amd64.zip"
+    dest: /tmp/vault.zip
+    checksum: "sha256:https://releases.hashicorp.com/vault/{{ vault.vault_version }}/vault_{{ vault.vault_version }}_SHA256SUMS"
+  when: not vault_bin.stat.exists
+
+- name: Install the binary
+  ansible.builtin.unarchive:
+    src: /tmp/vault.zip
+    dest: /usr/local/bin
+    remote_src: true
+    owner: root
+    mode: '0755'
+  when: not vault_bin.stat.exists
+
+- name: Agent directories
+  ansible.builtin.file: { path: "{{ item }}", state: directory, owner: root, group: root, mode: '0750' }
+  loop: [/etc/vault-agent.d, /var/lib/vault-agent]
+
+- name: Output directories
+  ansible.builtin.file:
+    path: "{{ item.path | dirname }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: '0750'
+  loop: "{{ agent_certs | map(attribute='outputs') | flatten }}"
+
+- name: AppRole credentials
+  ansible.builtin.copy:
+    src: "{{ lookup('env','HOME') }}/.ansible/secrets/agent-{{ agent_name }}.{{ item }}"
+    dest: "/etc/vault-agent.d/{{ item }}"
+    mode: '0600'
+  loop: [role_id, secret_id]
+  no_log: true
+
+- name: Agent config
+  ansible.builtin.template: { src: ../../templates/vault-agent.hcl.j2, dest: /etc/vault-agent.d/agent.hcl, mode: '0640' }
+  notify: Restart vault-agent
+
+- name: Certificate templates
+  ansible.builtin.template: { src: ../../templates/pki.ctmpl.j2, dest: "/etc/vault-agent.d/{{ item.name }}.ctmpl", mode: '0640' }
+  loop: "{{ agent_certs }}"
+  notify: Restart vault-agent
+
+- name: Systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/vault-agent.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Vault Agent (certificate renewal)
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      ExecStart=/usr/local/bin/vault agent -config=/etc/vault-agent.d/agent.hcl
+      Restart=on-failure
+      RestartSec=5
+      NoNewPrivileges=yes
+      PrivateTmp=yes
+      ProtectHome=yes
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Start agent
+  ansible.builtin.systemd: { name: vault-agent, daemon_reload: true, enabled: true, state: started }
+
+- name: Wait for the first certificate
+  ansible.builtin.wait_for:
+    path: "{{ (agent_certs | first).outputs[0].path }}"
+    timeout: 90

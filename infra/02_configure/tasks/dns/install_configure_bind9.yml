@@ -1,70 +1,103 @@
 - name: Install BIND and utilities
-  dnf:
+  ansible.builtin.dnf:
     name:
       - bind
       - bind-utils
     state: present
 
 - name: Allow queries from any IP in named.conf
-  lineinfile:
+  ansible.builtin.lineinfile:
     path: /etc/named.conf
     regexp: '^\s*allow-query'
     line: '        allow-query { any; };'
   notify: restart named
 
 - name: Configure BIND to listen on all interfaces
-  lineinfile:
+  ansible.builtin.lineinfile:
     path: /etc/named.conf
     regexp: '^\s*listen-on\s+port\s+53'
     line: '        listen-on port 53 { any; };'
   notify: restart named
 
-- name: Add local zone definition to named.conf
-  blockinfile:
+- name: Ensure /etc/named exists
+  ansible.builtin.file:
+    path: /etc/named
+    state: directory
+    owner: root
+    group: named
+    mode: "0750"
+
+- name: Install TSIG key for dynamic updates
+  ansible.builtin.copy:
+    dest: /etc/named/terraform-update.key
+    owner: root
+    group: named
+    mode: "0640"
+    content: |
+      key "terraform-update" {
+          algorithm hmac-sha256;
+          secret "{{ dns_tsig_secret }}";
+      };
+  no_log: true
+  notify: restart named
+
+- name: Add dynamic zone definitions to named.conf
+  ansible.builtin.blockinfile:
     path: /etc/named.conf
     marker: "// {mark} ANSIBLE MANAGED LOCAL ZONE"
     block: |
+      include "/etc/named/terraform-update.key";
+
       zone "{{ dns_domain }}" IN {
           type master;
-          file "{{ dns_domain }}.db";
-          allow-update { none; };
-          allow-query {any; };
+          file "dynamic/{{ dns_domain }}.db";
+          allow-update { key "terraform-update"; };
+          allow-query { any; };
       };
-      zone "0.0.10.in-addr.arpa" IN {
+
+      zone "{{ reverse_zone }}" IN {
           type master;
-          file "{{ dns_domain }}.rev";
-          allow-update { none; };
+          file "dynamic/{{ dns_domain }}.rev";
+          allow-update { key "terraform-update"; };
           allow-query { any; };
       };
   notify: restart named
 
-- name: Deploy zone file from template with wildcard record
-  template:
+- name: Seed forward zone file
+  ansible.builtin.template:
     src: ../../templates/bind.db.j2
-    dest: "/var/named/{{ dns_domain }}.db"
+    dest: "/var/named/dynamic/{{ dns_domain }}.db"
     owner: named
     group: named
-    mode: '0640'
+    mode: "0640"
+    force: false
+    validate: "named-checkzone {{ dns_domain }} %s"
   notify: restart named
 
-- name: Deploy reverse zone file from template
-  template:
+- name: Seed reverse zone file (only if missing)
+  ansible.builtin.template:
     src: ../../templates/bind.rev.j2
-    dest: "/var/named/{{ dns_domain }}.rev"
+    dest: "/var/named/dynamic/{{ dns_domain }}.rev"
     owner: named
     group: named
-    mode: '0640'
+    mode: "0640"
+    force: false
+    validate: "named-checkzone {{ reverse_zone }} %s"
   notify: restart named
+
+- name: Validate named configuration
+  ansible.builtin.command: named-checkconf /etc/named.conf
+  changed_when: false
 
 - name: Ensure named service is enabled and started
-  service:
+  ansible.builtin.service:
     name: named
     state: started
-    enabled: yes
+    enabled: true
 
 - name: Allow DNS port 53 through firewalld
-  firewalld:
+  ansible.posix.firewalld:
     service: dns
-    permanent: yes
+    permanent: true
     state: enabled
-    immediate: yes
+    immediate: true

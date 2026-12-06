@@ -33,6 +33,9 @@
     - /etc/vault.d
     - "{{ vault.vault_data_dir }}"
 
+- name: Issue bootstrap TLS certificate for Vault
+  ansible.builtin.import_tasks: bootstrap_cert.yml
+
 - name: Download and unarchive Vault release
   ansible.builtin.unarchive:
     src: "https://releases.hashicorp.com/vault/{{ vault.vault_version }}/vault_{{ vault.vault_version }}_linux_amd64.zip"
@@ -67,12 +70,14 @@
       }
 
       listener "tcp" {
-        address     = "0.0.0.0:{{ vault.vault_port }}"
-        tls_disable = 1
+        address         = "0.0.0.0:{{ vault.vault_port }}"
+        tls_cert_file   = "{{ vault.vault_tls_dir }}/vault.crt"
+        tls_key_file    = "{{ vault.vault_tls_dir }}/vault.key"
+        tls_min_version = "tls12"
       }
 
-      api_addr = "http://{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }}:{{ vault.vault_port }}"
-      cluster_addr = "http://{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }}:8201"
+      api_addr     = "https://{{ vault.hostname }}.{{ dns_domain }}:{{ vault.vault_port }}"
+      cluster_addr = "https://{{ vault.hostname }}.{{ dns_domain }}:8201"
 
 - name: Create Systemd service unit file for Vault
   ansible.builtin.copy:
@@ -121,20 +126,22 @@
 - name: Check Vault initialization status
   ansible.builtin.command: /usr/local/bin/vault status -format=json
   environment:
-    VAULT_ADDR: "http://127.0.0.1:{{ vault.vault_port }}"
+    VAULT_ADDR: "https://127.0.0.1:{{ vault.vault_port }}"
+    VAULT_CACERT: "/etc/pki/ca-trust/source/anchors/lab-root-ca.pem"
   register: vault_status
   failed_when: false
   changed_when: false
 
 - name: Initialize Vault operator if not initialized
   ansible.builtin.command: >
-    /usr/local/bin/vault operator init 
-    -key-shares=1 
-    -key-threshold=1 
+    /usr/local/bin/vault operator init
+    -key-shares=1
+    -key-threshold=1
     -format=json
   environment:
-    VAULT_ADDR: "http://127.0.0.1:{{ vault.vault_port }}"
+    VAULT_ADDR: "https://127.0.0.1:{{ vault.vault_port }}"
+    VAULT_CACERT: "/etc/pki/ca-trust/source/anchors/lab-root-ca.pem"
   register: vault_init
-  when: 
+  when:
     - vault_status.rc in [2, 3] or (vault_status.stdout | length > 0 and not (vault_status.stdout | from_json).initialized)
   no_log: true

@@ -108,6 +108,9 @@
     mode: "0700"
     state: directory
 
+- name: Install Vault Agent and issue the PostgreSQL certificate
+  ansible.builtin.import_tasks: ../common/install_vault_agent.yml
+
 - name: Set SELinux context for the PostgreSQL directory
   community.general.sefcontext:
     target: "{{ postgres_data_dir }}(/.*)?"
@@ -149,18 +152,59 @@
     line: listen_addresses = '*'
   notify: Restart PostgreSQL
 
+- name: Enable TLS in postgresql.conf
+  ansible.builtin.blockinfile:
+    path: "{{ postgres_data_dir }}/{{ postgres_version }}/data/postgresql.conf"
+    marker: "# {mark} ANSIBLE TLS"
+    block: |
+      ssl = on
+      ssl_cert_file = '{{ postgres_data_dir }}/tls/server.crt'
+      ssl_key_file  = '{{ postgres_data_dir }}/tls/server.key'
+      ssl_min_protocol_version = 'TLSv1.3'
+  notify: Restart PostgreSQL
+
+- name: Allow SSH port forwarding to PostgreSQL only (Terraform tunnel)
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/50-terraform-tunnel.conf
+    mode: "0644"
+    content: |
+      Match User {{ ssh_username }}
+          AllowTcpForwarding local
+          DisableForwarding no
+          PermitOpen 127.0.0.1:{{ postgres_db_port }}
+  register: sshd_tunnel_dropin
+
+- name: Validate sshd configuration
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  when: sshd_tunnel_dropin is changed
+
+- name: Reload sshd
+  ansible.builtin.systemd:
+    name: sshd
+    state: reloaded
+  when: sshd_tunnel_dropin is changed
+
 - name: Configuration of access rules for SCRAM-SHA-256 in pg_hba.conf
   ansible.builtin.blockinfile:
     path: "{{ postgres_data_dir }}/{{ postgres_version }}/data/pg_hba.conf"
     block: |
-      host    all             all             {{ wan }}/{{ cidr }}              scram-sha-256
-      host    all             all             {{ network }}/{{ cidr }}            scram-sha-256
+      hostssl  {{ sso.keycloak_db_name }}  {{ sso.keycloak_db_user }}  {{ sso.ip }}/32  scram-sha-256
   notify: Restart PostgreSQL
 
-- name: Allow traffic on the PostgreSQL port from any IP
+- name: Allow PostgreSQL only from Keycloak
   ansible.posix.firewalld:
-    service: postgresql
+    rich_rule: 'rule family="ipv4" source address="{{ sso.ip }}/32" service name="postgresql" accept'
     permanent: true
     state: enabled
     immediate: true
-  become: true
+
+- name: Allow Terraform admin access through the SSH tunnel (localhost only)
+  ansible.builtin.blockinfile:
+    path: "{{ postgres_data_dir }}/{{ postgres_version }}/data/pg_hba.conf"
+    marker: "# {mark} ANSIBLE TERRAFORM TUNNEL"
+    insertbefore: BOF
+    block: |
+      hostssl  all  postgres  127.0.0.1/32  scram-sha-256
+  notify: Reload PostgreSQL
+  

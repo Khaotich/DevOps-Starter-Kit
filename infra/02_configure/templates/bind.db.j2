@@ -1,7 +1,10 @@
+; Seed file for the dynamic zone "{{ dns_domain }}".
+; Only SOA, NS and the name server glue live here (BIND needs them to load the zone).
+; All other records are managed by Terraform (infra/01_provision/live/01a_dns).
 $TTL 180
 
 @ IN SOA dns.{{ dns_domain }}. admin.{{ dns_domain }}. (
-    2026110301 ;Serial
+    1 ;Serial (BIND increments it on every dynamic update)
     3600 ;Refresh
     1800 ;Retry
     604800 ;Expire
@@ -13,10 +16,3 @@ $TTL 180
 
 ;IP for Name Server
 dns IN A {{ ip }}
-
-;A Record for IP address to Hostname
-{{ postgres.hostname }} IN   A   {{ postgres.ip }}
-{{ vault.hostname }}    IN   A   {{ vault.ip }}
-{{ sso.hostname }}      IN   A   {{ sso.ip }}
-{{ haproxy.hostname }}  IN   A   {{ haproxy.ip }}
-*.{{ dns_prefix }}      IN   A   {{ haproxy.ip }}

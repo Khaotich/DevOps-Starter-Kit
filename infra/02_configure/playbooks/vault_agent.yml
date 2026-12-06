@@ -1,0 +1,30 @@
+- name: Install Vault Agent on the Vault host (certificate renewal)
+  hosts: host
+  gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/vault.yml
+  vars:
+    vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
+    agent_name: "{{ hostname }}"
+    agent_certs:
+      - name: vault
+        cn: "{{ vault.hostname }}.{{ dns_domain }}"
+        alt_names: ["{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"]
+        ip_sans: ["{{ vault.ip }}", "127.0.0.1"]
+        reload: "systemctl reload vault"
+        outputs:
+          - { path: "{{ vault.vault_tls_dir }}/vault.crt", owner: vault, group: vault, mode: "0644", expr: '(printf "%s\n%s" .Cert .CA)' }
+          - { path: "{{ vault.vault_tls_dir }}/vault.key", owner: vault, group: vault, mode: "0600", expr: '.Key' }
+
+  tasks:
+    - name: Wait for ssh to accept connections
+      import_tasks: ../tasks/common/wait_ssh.yml
+
+    - name: Install Vault Agent
+      ansible.builtin.import_tasks: ../tasks/common/install_vault_agent.yml
+
+  handlers:
+    - name: Load Vault Agent handlers
+      ansible.builtin.import_tasks: ../handlers/vault_agent.yml
+      
