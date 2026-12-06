@@ -1,0 +1,7 @@
+version: '3'
+tasks:
+  root:
+    desc: "Create offline Root CA (once)"
+    interactive: true
+    cmds:
+      - ../scripts/pki_root.sh

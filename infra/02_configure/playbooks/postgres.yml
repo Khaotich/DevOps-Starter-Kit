@@ -1,15 +1,24 @@
 - name: Install and configure PostgreSQL
   hosts: host
   gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/postgresql.yml
   vars:
     vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
     sso: "{{ lookup('ansible.builtin.file', '../../../config/services/sso.yml') | from_yaml }}"
     vault_secret_paths:
       - "postgres"
-      - "keycloak"
-  vars_files:
-    - ../../../config/common.yml
-    - ../../../config/services/postgresql.yml
+    agent_name: "{{ hostname }}"
+    agent_certs:
+      - name: postgres
+        cn: "{{ hostname }}.{{ dns_domain }}"
+        alt_names: []
+        ip_sans: ["{{ ip }}"]
+        reload: "systemctl reload postgresql-{{ postgres_version }} || true"
+        outputs:
+          - { path: "{{ postgres_data_dir }}/tls/server.crt", owner: postgres, group: postgres, mode: "0644", expr: '(printf "%s\n%s" .Cert .CA)' }
+          - { path: "{{ postgres_data_dir }}/tls/server.key", owner: postgres, group: postgres, mode: "0600", expr: '.Key' }
 
   tasks:
     - name: Load Ansible Credentials
@@ -27,12 +36,15 @@
     - name: Load Ansible credentials
       ansible.builtin.import_tasks: ../tasks/common/load_ansible_creds.yml
 
+    - name: Install lab root CA
+      import_tasks: ../tasks/common/install_root_ca.yml
+
     - name: Install and configure PostgreSQL
       ansible.builtin.import_tasks: ../tasks/postgresql/install_postgresql.yml
-
-    - name: Create PostgreSQL databases and users
-      ansible.builtin.import_tasks: ../tasks/postgresql/create_databases.yml
 
   handlers:
     - name: Load PostgreSQL handlers
       ansible.builtin.import_tasks: ../handlers/postgresql.yml
+    
+    - name: Load Vault Agent handlers
+      ansible.builtin.import_tasks: ../handlers/vault_agent.yml

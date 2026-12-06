@@ -1,13 +1,22 @@
 - name: Install and configure HaProxy
   hosts: host
   gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/haproxy.yml
   vars:
     postgres: "{{ lookup('ansible.builtin.file', '../../../config/services/postgresql.yml') | from_yaml }}"
     vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
     sso: "{{ lookup('ansible.builtin.file', '../../../config/services/sso.yml') | from_yaml }}"
-  vars_files:
-    - ../../../config/common.yml
-    - ../../../config/services/haproxy.yml
+    agent_name: "{{ hostname }}"
+    agent_certs:
+      - name: edge
+        cn: "haproxy.{{ dns_domain }}"
+        alt_names: ["*.{{ dns_prefix }}.{{ dns_domain }}"]
+        ip_sans: ["{{ ip }}"]
+        reload: "systemctl reload haproxy || true"
+        outputs:
+          - { path: /etc/haproxy/certs/sys.pem, owner: root, group: haproxy, mode: "0640", expr: '(printf "%s\n%s\n%s" .Cert .CA .Key)' }
 
   tasks:
     - name: Wait for ssh to accept connections
@@ -16,9 +25,15 @@
     - name: Wait for cloud-init to be fully ready
       import_tasks: ../tasks/common/wait_cloud_init.yml
 
+    - name: Install lab root CA
+      import_tasks: ../tasks/common/install_root_ca.yml
+
     - name: Install and configure HAProxy
       ansible.builtin.import_tasks: ../tasks/haproxy/install_haproxy.yml
 
   handlers:
     - name: Load HAProxy handlers
       ansible.builtin.import_tasks: ../handlers/haproxy.yml
+
+    - name: Load Vault Agent handlers
+      ansible.builtin.import_tasks: ../handlers/vault_agent.yml

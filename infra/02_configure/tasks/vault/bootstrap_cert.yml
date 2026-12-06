@@ -1,0 +1,64 @@
+- name: Create TLS directory
+  ansible.builtin.file:
+    path: "{{ vault.vault_tls_dir }}"
+    state: directory
+    owner: "{{ vault.vault_user }}"
+    group: "{{ vault.vault_group }}"
+    mode: '0750'
+
+- name: Check for an existing certificate
+  ansible.builtin.stat:
+    path: "{{ vault.vault_tls_dir }}/vault.crt"
+  register: vault_crt
+
+- name: Issue bootstrap certificate with the offline Root CA
+  when: not vault_crt.stat.exists
+  block:
+    - name: Temp dir on controller
+      ansible.builtin.tempfile: { state: directory, path: /dev/shm }
+      register: pki_tmp
+      delegate_to: localhost
+      become: false
+
+    - name: Ensure PKI scripts are executable (mode is lost when uploading from Windows)
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../../../scripts/{{ item }}"
+        mode: '0755'
+      loop:
+        - pki_leaf.sh
+        - pki_sign.sh
+        - pki_root.sh
+      delegate_to: localhost
+      become: false
+
+    - name: Generate key and certificate
+      ansible.builtin.command:
+        argv:
+          - bash
+          - "{{ playbook_dir }}/../../../scripts/pki_leaf.sh"
+          - "{{ vault.hostname }}.{{ dns_domain }}"
+          - "DNS:{{ vault.hostname }}.{{ dns_domain }},DNS:{{ vault.vault_service_name }}.{{ dns_prefix }}.{{ dns_domain }},IP:{{ vault.ip }},IP:127.0.0.1"
+          - "30"
+          - "{{ pki_tmp.path }}"
+      environment:
+        PKI_ROOT_PASS: "{{ lookup('env', 'PKI_ROOT_PASS') }}"
+      delegate_to: localhost
+      become: false
+      no_log: True
+
+    - name: Copy certificate and key to the Vault host
+      ansible.builtin.copy:
+        src: "{{ pki_tmp.path }}/{{ item.src }}"
+        dest: "{{ vault.vault_tls_dir }}/{{ item.dest }}"
+        owner: "{{ vault.vault_user }}"
+        group: "{{ vault.vault_group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: tls.crt, dest: vault.crt, mode: '0644' }
+        - { src: tls.key, dest: vault.key, mode: '0600' }
+      no_log: true
+  always:
+    - name: Remove temp dir
+      ansible.builtin.file: { path: "{{ pki_tmp.path }}", state: absent }
+      delegate_to: localhost
+      become: false

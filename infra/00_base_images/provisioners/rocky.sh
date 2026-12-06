@@ -97,6 +97,10 @@ systemctl enable --now dnf-automatic.timer
 # Reload SSH configuration safely without dropping the active Packer session channel
 systemctl reload sshd
 
+# Install the generated Lab Root CA certificate into the system trust store
+install -m 0644 /tmp/lab-root-ca.pem /etc/pki/ca-trust/source/anchors/lab-root-ca.pem
+update-ca-trust extract
+
 echo "==> 7. Final Cleanup and Golden Template Sanitization"
 # Remove orphaned packages and purge package manager caching layers
 dnf remove --oldinstallonly -y

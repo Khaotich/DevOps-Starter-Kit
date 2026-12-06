@@ -16,6 +16,7 @@ vault_user: vault
 vault_group: vault
 vault_home_dir: /var/lib/vault
 vault_data_dir: /var/lib/vault/data
+vault_tls_dir: /etc/vault.d/tls 
 vault_service_name: "vault"
 
 vault_client_id: "vault"

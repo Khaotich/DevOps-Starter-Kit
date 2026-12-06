@@ -1,16 +1,27 @@
 - name: Install and configure sso
   hosts: host
   gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/sso.yml
   vars:
     sso: "{{ lookup('ansible.builtin.file', '../../../config/services/sso.yml') | from_yaml }}"
     postgres: "{{ lookup('ansible.builtin.file', '../../../config/services/postgresql.yml') | from_yaml }}"
     vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
+    haproxy: "{{ lookup('ansible.builtin.file', '../../../config/services/haproxy.yml') | from_yaml }}"
     vault_secret_paths:
       - "keycloak"
-  vars_files:
-    - ../../../config/common.yml
-    - ../../../config/services/sso.yml
-
+    agent_name: "{{ hostname }}"
+    agent_certs:
+      - name: keycloak
+        cn: "{{ sso.keycloak_service_name }}.{{ dns_domain }}"
+        alt_names: []
+        ip_sans: ["{{ sso.ip }}"]
+        reload: "true"
+        outputs:
+          - { path: "{{ sso.keycloak_tls_dir }}/tls.crt", owner: keycloak, group: keycloak, mode: "0644", expr: '(printf "%s\n%s" .Cert .CA)' }
+          - { path: "{{ sso.keycloak_tls_dir }}/tls.key", owner: keycloak, group: keycloak, mode: "0600", expr: '.Key' }
+          
   tasks:
     - name: Load Ansible Credentials
       ansible.builtin.include_tasks: ../tasks/common/load_ansible_creds.yml
@@ -24,8 +35,18 @@
     - name: Wait for cloud-init to be fully ready
       import_tasks: ../tasks/common/wait_cloud_init.yml
 
+    - name: Install lab root CA
+      import_tasks: ../tasks/common/install_root_ca.yml
+
     - name: Install Keycloak
       ansible.builtin.import_tasks: ../tasks/sso/install_keycloak.yml
 
     - name: Configure Keycloak
       ansible.builtin.import_tasks: ../tasks/sso/configure_keycloak.yml
+
+  handlers:
+    - name: Load Keycloak handlers
+      ansible.builtin.import_tasks: ../handlers/sso.yml
+
+    - name: Load Vault Agent handlers
+      ansible.builtin.import_tasks: ../handlers/vault_agent.yml

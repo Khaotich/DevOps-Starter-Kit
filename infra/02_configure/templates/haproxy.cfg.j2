@@ -1,32 +1,35 @@
 global
-    log /dev/log {{ dns_domain }}0
+    log /dev/log local0
     maxconn 2000
+    ssl-default-bind-options ssl-min-ver TLSv1.2 no-tls-tickets
+    ssl-default-bind-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256
+    ssl-default-bind-ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+    ssl-default-server-options ssl-min-ver TLSv1.2
 
 defaults
     log global
-    mode tcp
-    option tcplog
-
-    timeout connect 5s
-    timeout client 8h
-    timeout server 8h
-
-frontend shared_http_in
     mode http
-    bind {{ ip }}:80
+    option httplog
+    timeout connect 5s
+    timeout client  30s
+    timeout server  60s
+    timeout http-request 10s
 
-    use_backend sso_cluster if { hdr(host) -i {{ sso.hostname }}.{{ dns_prefix }}.{{ dns_domain }} }
+frontend https_in
+    bind {{ ip }}:443 ssl crt /etc/haproxy/certs/sys.pem alpn h2,http/1.1
+    bind {{ ip }}:80
+    http-request redirect scheme https code 301 unless { ssl_fc }
+    http-request set-header X-Forwarded-Proto https
+    http-request set-header X-Forwarded-Port 443
+    http-response set-header Strict-Transport-Security "max-age=300"
+
+    use_backend sso_cluster   if { hdr(host) -i {{ sso.hostname }}.{{ dns_prefix }}.{{ dns_domain }} }
     use_backend vault_cluster if { hdr(host) -i {{ vault.hostname }}.{{ dns_prefix }}.{{ dns_domain }} }
 
-
-# --- Backend: Sso ---
 backend sso_cluster
-    mode http
-    balance roundrobin
-    server sso_node1 {{ sso.ip }}:{{ sso.keycloak_port }} check
+    option forwardfor
+    server sso_node1 {{ sso.ip }}:{{ sso.keycloak_port }} ssl verify required ca-file /etc/pki/tls/certs/ca-bundle.crt sni str({{ sso.hostname }}.{{ dns_domain }}) check check-ssl
 
-# --- Backend: Vault ---
 backend vault_cluster
-    mode http
-    balance roundrobin
-    server vault_node1 {{ vault.ip }}:{{ vault.vault_port }} check
+    option forwardfor
+    server vault_node1 {{ vault.ip }}:{{ vault.vault_port }} ssl verify required ca-file /etc/pki/tls/certs/ca-bundle.crt sni str({{ vault.hostname }}.{{ dns_domain }}) check check-ssl

@@ -1,0 +1,26 @@
+pid_file = "/run/vault-agent.pid"
+
+vault {
+  address = "{{ vault_url }}"
+  ca_cert = "/etc/pki/ca-trust/source/anchors/lab-root-ca.pem"
+}
+
+auto_auth {
+  method "approle" {
+    config = {
+      role_id_file_path                   = "/etc/vault-agent.d/role_id"
+      secret_id_file_path                 = "/etc/vault-agent.d/secret_id"
+      remove_secret_id_file_after_reading = false
+    }
+  }
+}
+{% for c in agent_certs %}
+
+template {
+  source      = "/etc/vault-agent.d/{{ c.name }}.ctmpl"
+  destination = "/var/lib/vault-agent/{{ c.name }}.state"
+  exec {
+    command = ["/bin/sh", "-c", "{{ c.reload }}"]
+  }
+}
+{% endfor %}

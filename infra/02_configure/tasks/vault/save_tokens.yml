@@ -24,6 +24,15 @@
     vault_root_token: "{{ (vault_init.stdout | from_json).root_token if (vault_init.stdout is defined and vault_init.stdout != '') else ((existing_vault_keys['content'] | b64decode | from_json).root_token) }}"
   when: (vault_init.stdout is defined and vault_init.stdout != "") or vault_keys_stat.stat.exists
 
+- name: Export root token to controller tmpfs (consumed by Terraform as VAULT_TOKEN)
+  ansible.builtin.copy:
+    content: "{{ vault_root_token }}"
+    dest: /dev/shm/vault_root_token
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+  no_log: true
+
 - name: Read unseal keys from local file
   ansible.builtin.slurp:
     src: "{{ vault.vault_cluster_keys_file }}"

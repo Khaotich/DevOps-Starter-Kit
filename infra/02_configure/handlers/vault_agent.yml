@@ -1,0 +1,4 @@
+- name: Restart vault-agent
+  ansible.builtin.systemd:
+    name: vault-agent
+    state: restarted

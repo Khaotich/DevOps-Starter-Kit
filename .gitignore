@@ -28,3 +28,12 @@ replay_pid*
 *.unencrypted.yaml
 .env
 keys.txt
+
+*.key
+*.pem
+*.srl
+.terraform/
+.terragrunt-cache/
+*.tfstate*
+
+pki/*

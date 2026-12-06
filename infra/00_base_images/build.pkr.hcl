@@ -6,6 +6,11 @@ build {
     "source.proxmox-iso.base-image"
   ]
 
+  provisioner "file" {
+    source      = "../../pki/root.crt"
+    destination = "/tmp/lab-root-ca.pem"
+  }
+
   provisioner "shell" {
       execute_command = local.vm_config.provisioner_command
       script = "provisioners/${local.vm_config.provisioner_file}.sh"      
