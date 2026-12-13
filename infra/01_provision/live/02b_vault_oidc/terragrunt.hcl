@@ -7,7 +7,7 @@ include "root" {
 }
 
 dependencies {
-  paths = ["../02a_vault_config"]
+  paths = ["../02a_vault_config", "../02d_keycloak_config"]
 }
 
 locals {

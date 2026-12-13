@@ -53,6 +53,10 @@ terraform {
       source  = "cyrilgdn/postgresql"
       version = "~> 1.26"
     }
+    keycloak = {                      # <-- NOWE
+      source  = "keycloak/keycloak"
+      version = "~> 5.0"
+    }
   }
 }
 EOF
