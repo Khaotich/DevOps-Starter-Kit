@@ -105,6 +105,35 @@ tasks:
     cmds:
       - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
 
+  validate-02d-keycloak-config:
+    desc: "Terragrunt Validate Keycloak configuration"
+    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
+    cmds:
+      - terragrunt run --non-interactive -- validate
+
+  apply-02d-keycloak-config:
+    desc: "Terragrunt Apply Keycloak configuration (clients; after ansible:sso)"
+    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
+    preconditions:
+      - sh: test -s /dev/shm/vault_root_token
+        msg: "missing /dev/shm/vault_root_token (run: task ansible:vault)"
+    cmds:
+      - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
+
+  destroy-02d-keycloak-config:
+    desc: "Terragrunt Destroy Keycloak configuration (needs Vault + Keycloak up)"
+    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
+    cmds:
+      - |
+        if bash ../../../../scripts/stack_guard.sh keycloak; then
+          VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- destroy -auto-approve
+        elif [ "{{.SOFT | default "false"}}" = "true" ]; then
+          echo "WARN: Vault/Keycloak not available - skipping 02d_keycloak_config (disappears with the VMs)"
+        else
+          echo "ERROR: Vault/Keycloak not available, refusing to touch 02d_keycloak_config" >&2; exit 1
+        fi
+      - rm -rf .terragrunt-cache
+
   destroy-02b-vault-oidc:
     desc: "Terragrunt Destroy Vault OIDC (needs Vault + Keycloak up)"
     dir: '{{.TERRAGRUNT_DIR}}/02b_vault_oidc'
@@ -175,6 +204,8 @@ tasks:
     desc: "Destroy everything in reverse order of creation (config first, then VMs)"
     cmds:
       - task: destroy-02b-vault-oidc
+        vars: { SOFT: "true" }
+      - task: destroy-02d-keycloak-config
         vars: { SOFT: "true" }
       - task: destroy-02c-postgres-config
         vars: { SOFT: "true" }

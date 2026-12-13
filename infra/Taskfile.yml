@@ -46,6 +46,8 @@ tasks:
       - task: terragrunt:validate-02c-postgres-config
       - task: terragrunt:apply-02c-postgres-config
       - task: ansible:sso
+      - task: terragrunt:validate-02d-keycloak-config
+      - task: terragrunt:apply-02d-keycloak-config
       - task: terragrunt:validate-02b-vault-oidc
       - task: terragrunt:apply-02b-vault-oidc
 

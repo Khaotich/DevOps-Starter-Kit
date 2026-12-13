@@ -125,3 +125,21 @@
     - "'already exists' not in kc_admin_result.stderr"
   changed_when: kc_admin_result.rc == 0
   
+- name: Wait until Keycloak accepts the bootstrap admin login
+  ansible.builtin.uri:
+    url: "{{ keycloak_url }}/realms/master/protocol/openid-connect/token"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      client_id: "admin-cli"
+      username: "{{ sso.keycloak_admin_user }}"
+      password: "{{ vault_secrets['keycloak']['admin_password'] }}"
+      grant_type: "password"
+    status_code: [200]
+  register: keycloak_admin_login
+  until: keycloak_admin_login.status == 200
+  retries: 30
+  delay: 10
+  changed_when: false
+  no_log: true
+  

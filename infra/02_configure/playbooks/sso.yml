@@ -41,9 +41,6 @@
     - name: Install Keycloak
       ansible.builtin.import_tasks: ../tasks/sso/install_keycloak.yml
 
-    - name: Configure Keycloak
-      ansible.builtin.import_tasks: ../tasks/sso/configure_keycloak.yml
-
   handlers:
     - name: Load Keycloak handlers
       ansible.builtin.import_tasks: ../handlers/sso.yml
