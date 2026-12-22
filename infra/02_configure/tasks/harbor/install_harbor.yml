@@ -1,0 +1,143 @@
+- name: Install tools needed by the Harbor installer
+  ansible.builtin.dnf:
+    name:
+      - tar
+      - gzip
+      - openssl
+    state: present
+
+- name: Install Docker Engine (with the EL10 kernel-module fix)
+  ansible.builtin.import_tasks: ../common/install_docker.yml
+
+- name: Install Vault Agent and issue the Harbor certificate
+  ansible.builtin.import_tasks: ../common/install_vault_agent.yml
+
+- name: Create the Harbor CA download directory
+  ansible.builtin.file:
+    path: "{{ harbor_data_dir }}/ca_download"
+    state: directory
+    mode: '0755'
+
+- name: Trust the lab root CA inside Harbor
+  ansible.builtin.copy:
+    src: /etc/pki/ca-trust/source/anchors/lab-root-ca.pem
+    dest: "{{ harbor_data_dir }}/ca_download/lab-root-ca.crt"
+    remote_src: true
+    mode: '0644'
+  notify: Reconfigure Harbor
+
+- name: Check whether Harbor is already unpacked
+  ansible.builtin.stat:
+    path: "{{ harbor_install_dir }}/harbor/install.sh"
+  register: harbor_unpacked
+
+- name: Download the Harbor offline installer
+  ansible.builtin.get_url:
+    url: "https://github.com/goharbor/harbor/releases/download/v{{ harbor_version }}/harbor-offline-installer-v{{ harbor_version }}-amd64.tgz"
+    dest: "/var/tmp/harbor-offline-installer-v{{ harbor_version }}.tgz"
+    checksum: "{{ ('sha256:' ~ harbor_installer_sha256) if (harbor_installer_sha256 | length > 0) else omit }}"
+    mode: '0644'
+    timeout: 300
+  when: not harbor_unpacked.stat.exists
+
+- name: Unpack the Harbor installer
+  ansible.builtin.unarchive:
+    src: "/var/tmp/harbor-offline-installer-v{{ harbor_version }}.tgz"
+    dest: "{{ harbor_install_dir }}"
+    remote_src: true
+    creates: "{{ harbor_install_dir }}/harbor/install.sh"
+  when: not harbor_unpacked.stat.exists
+
+- name: Remove the installer archive
+  ansible.builtin.file:
+    path: "/var/tmp/harbor-offline-installer-v{{ harbor_version }}.tgz"
+    state: absent
+
+- name: Read the shipped harbor.yml template
+  ansible.builtin.slurp:
+    src: "{{ harbor_install_dir }}/harbor/harbor.yml.tmpl"
+  register: harbor_yml_tmpl
+
+- name: Build the harbor.yml content
+  ansible.builtin.set_fact:
+    harbor_yml: >-
+      {{ (harbor_yml_tmpl.content | b64decode | from_yaml)
+         | combine(harbor_yml_overrides, recursive=True) }}
+  vars:
+    harbor_yml_overrides:
+      hostname: "{{ harbor_public_fqdn }}"
+      external_url: "https://{{ harbor_public_fqdn }}"
+      https:
+        port: "{{ harbor_port | int }}"
+        certificate: "{{ harbor_tls_dir }}/tls.crt"
+        private_key: "{{ harbor_tls_dir }}/tls.key"
+      harbor_admin_password: "{{ vault_secrets['harbor']['admin_password'] | replace('$', '$$') }}"
+      data_volume: "{{ harbor_data_dir }}"
+      external_database:
+        harbor:
+          host: "{{ postgres.hostname }}.{{ dns_domain }}"
+          port: "{{ postgres.postgres_db_port | int }}"
+          db_name: "{{ harbor_db_name }}"
+          username: "{{ harbor_db_user }}"
+          password: "{{ vault_secrets['harbor']['db_password'] | replace('$', '$$') }}"
+          ssl_mode: require
+          max_idle_conns: 2
+          max_open_conns: 0
+  no_log: true
+
+- name: Write harbor.yml
+  ansible.builtin.copy:
+    dest: "{{ harbor_install_dir }}/harbor/harbor.yml"
+    content: "{{ harbor_yml | to_nice_yaml(indent=2) }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  notify: Reconfigure Harbor
+
+- name: Run the Harbor installer (loads images, runs prepare, starts the stack)
+  ansible.builtin.command:
+    cmd: "./install.sh {{ '--with-trivy' if harbor_trivy_enabled else '' }}"
+    chdir: "{{ harbor_install_dir }}/harbor"
+    creates: "{{ harbor_install_dir }}/harbor/docker-compose.yml"
+  async: 1800
+  poll: 15
+  register: harbor_installer
+
+- name: Ensure the Harbor trusted-CA directory exists
+  ansible.builtin.file:
+    path: "{{ harbor_install_dir }}/harbor/common/config/shared/trust-certificates"
+    state: directory
+    mode: '0755'
+
+- name: Make Harbor trust the lab root CA (OIDC login via Keycloak)
+  ansible.builtin.copy:
+    src: /etc/pki/ca-trust/source/anchors/lab-root-ca.pem
+    dest: "{{ harbor_install_dir }}/harbor/common/config/shared/trust-certificates/custom-ca.crt"
+    remote_src: true
+    mode: '0644'
+  register: harbor_custom_ca
+
+- name: Restart Harbor core and jobservice to load the trusted CA
+  ansible.builtin.command:
+    cmd: docker compose restart core jobservice
+    chdir: "{{ harbor_install_dir }}/harbor"
+  when: harbor_custom_ca is changed
+
+- name: Allow HTTPS through firewalld
+  ansible.posix.firewalld:
+    service: https
+    permanent: true
+    state: enabled
+    immediate: true
+
+- name: Wait until Harbor reports healthy
+  ansible.builtin.uri:
+    url: "https://{{ hostname }}.{{ dns_domain }}/api/v2.0/health"
+    return_content: true
+    status_code: [200]
+  register: harbor_health
+  until: harbor_health.json is defined and harbor_health.json.status == 'healthy'
+  retries: 40
+  delay: 10
+  changed_when: false

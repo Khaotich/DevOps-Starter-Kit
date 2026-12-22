@@ -1,0 +1,21 @@
+[Unit]
+Description=Forgejo (self-hosted Git service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The upstream unit uses Type=notify; simple is what works on this setup
+Type=simple
+User={{ forgejo_user }}
+Group={{ forgejo_group }}
+WorkingDirectory={{ forgejo_data_dir }}
+ExecStart=/usr/local/bin/forgejo web --config {{ forgejo_config_dir }}/app.ini
+Restart=always
+RestartSec=2s
+Environment=USER={{ forgejo_user }} HOME={{ forgejo_home }} FORGEJO_WORK_DIR={{ forgejo_data_dir }}
+# Verify the PostgreSQL server certificate against the lab root CA (SSL_MODE = verify-full)
+Environment=PGSSLROOTCERT=/etc/pki/ca-trust/source/anchors/lab-root-ca.pem
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

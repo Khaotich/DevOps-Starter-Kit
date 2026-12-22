@@ -1,0 +1,172 @@
+- name: Install git (required by the runner for checkouts)
+  ansible.builtin.dnf:
+    name: git
+    state: present
+
+- name: Install Docker Engine (with the EL10 kernel-module fix)
+  ansible.builtin.import_tasks: ../common/install_docker.yml
+
+- name: Blackhole the public container registries
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} ANSIBLE: public registries are blocked, use Harbor"
+    block: |
+      {% for host in forgejo_runner_blocked_registries %}
+      0.0.0.0 {{ host }}
+      {% endfor %}
+
+- name: Configure the Docker daemon
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "3" }
+      }
+  notify: Restart Docker
+
+- name: Create the runner user (member of the docker group)
+  ansible.builtin.user:
+    name: "{{ forgejo_runner_user }}"
+    groups: docker
+    append: true
+    create_home: true
+    home: "{{ forgejo_runner_home }}"
+    shell: /bin/bash
+    state: present
+
+- name: Create the Docker client config directory of the runner
+  ansible.builtin.file:
+    path: "{{ forgejo_runner_home }}/.docker"
+    state: directory
+    owner: "{{ forgejo_runner_user }}"
+    group: "{{ forgejo_runner_user }}"
+    mode: '0700'
+
+- name: Log the runner in to Harbor (robot account from Terraform, via Vault)
+  ansible.builtin.template:
+    src: ../../templates/docker-config.json.j2
+    dest: "{{ forgejo_runner_home }}/.docker/config.json"
+    owner: "{{ forgejo_runner_user }}"
+    group: "{{ forgejo_runner_user }}"
+    mode: '0600'
+  no_log: true
+
+- name: Look up the latest runner release
+  ansible.builtin.uri:
+    url: https://data.forgejo.org/api/v1/repos/forgejo/runner/releases/latest
+    return_content: true
+  register: runner_latest
+  when: forgejo_runner_version | length == 0
+
+- name: Decide which runner version to install
+  ansible.builtin.set_fact:
+    runner_version: >-
+      {{ forgejo_runner_version if forgejo_runner_version | length > 0
+         else (runner_latest.json.name | regex_replace('^v', '')) }}
+
+- name: Read the installed runner version
+  ansible.builtin.command: /usr/local/bin/forgejo-runner --version
+  register: runner_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download and verify the runner binary (GPG, pinned key)
+  ansible.builtin.include_tasks: ../common/download_gpg_verified.yml
+  vars:
+    gv_url: "https://code.forgejo.org/forgejo/runner/releases/download/v{{ runner_version }}/forgejo-runner-{{ runner_version }}-linux-amd64"
+    gv_dest: /usr/local/bin/forgejo-runner
+    gv_fingerprint: "{{ forgejo_runner_gpg_fingerprint }}"
+    gv_mode: '0755'
+  when: runner_installed.rc != 0 or (runner_version not in runner_installed.stdout)
+
+- name: Schedule a restart after a binary install or upgrade
+  ansible.builtin.debug:
+    msg: "forgejo-runner {{ runner_version }} installed"
+  changed_when: runner_installed.rc != 0 or (runner_version not in runner_installed.stdout)
+  notify: Restart Forgejo runner
+
+- name: Generate the default runner configuration
+  ansible.builtin.command: /usr/local/bin/forgejo-runner generate-config
+  register: runner_default_config
+  changed_when: false
+
+- name: Build the runner labels (job images come from Harbor only)
+  ansible.builtin.set_fact:
+    runner_labels: "{{ runner_labels | default([]) + [item.name ~ ':docker://' ~ harbor_registry ~ '/' ~ item.image] }}"
+  loop: "{{ forgejo_runner_labels }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Build the runner configuration
+  ansible.builtin.set_fact:
+    runner_config: >-
+      {{ (runner_default_config.stdout | from_yaml)
+         | combine(runner_config_overrides, recursive=True) }}
+  vars:
+    runner_config_overrides:
+      server:
+        connections:
+          forgejo:
+            url: "https://{{ forgejo_public_fqdn }}/"
+            uuid: "{{ vault_secrets['forgejo-runner']['uuid'] }}"
+            token: "{{ vault_secrets['forgejo-runner']['secret'] }}"
+      runner:
+        capacity: "{{ forgejo_runner_capacity | int }}"
+        labels: "{{ runner_labels }}"
+      container:
+        network: "{{ forgejo_runner_container_network }}"
+  no_log: true
+
+- name: Write the runner configuration
+  ansible.builtin.copy:
+    dest: "{{ forgejo_runner_home }}/runner-config.yml"
+    content: "{{ runner_config | to_nice_yaml(indent=2) }}"
+    owner: "{{ forgejo_runner_user }}"
+    group: "{{ forgejo_runner_user }}"
+    mode: '0600'
+  no_log: true
+  notify: Restart Forgejo runner
+
+- name: Install the runner systemd unit
+  ansible.builtin.template:
+    src: ../../templates/forgejo-runner.service.j2
+    dest: /etc/systemd/system/forgejo-runner.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Forgejo runner
+
+- name: Enable and start the runner
+  ansible.builtin.systemd:
+    name: forgejo-runner
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Apply pending restarts before checking the runner
+  ansible.builtin.meta: flush_handlers
+
+- name: Check that the runner stays up
+  ansible.builtin.command: systemctl is-active forgejo-runner
+  register: runner_active
+  until: runner_active.stdout == 'active'
+  retries: 6
+  delay: 5
+  changed_when: false
+
+- name: Give the runner a moment to connect to Forgejo
+  ansible.builtin.pause:
+    seconds: 15
+
+- name: Read the runner log
+  ansible.builtin.command: journalctl -u forgejo-runner -n 40 --no-pager -o cat
+  register: runner_log
+  changed_when: false
+
+- name: Show the runner log (look for "declared successfully" / connection errors)
+  ansible.builtin.debug:
+    msg: "{{ runner_log.stdout_lines }}"

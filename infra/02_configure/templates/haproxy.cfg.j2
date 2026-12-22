@@ -25,6 +25,8 @@ frontend https_in
 
     use_backend sso_cluster   if { hdr(host) -i {{ sso.hostname }}.{{ dns_prefix }}.{{ dns_domain }} }
     use_backend vault_cluster if { hdr(host) -i {{ vault.hostname }}.{{ dns_prefix }}.{{ dns_domain }} }
+    use_backend harbor_cluster if { hdr(host) -i {{ harbor.harbor_service_name }}.{{ dns_prefix }}.{{ dns_domain }} }
+    use_backend forgejo_cluster if { hdr(host) -i {{ forgejo.forgejo_service_name }}.{{ dns_prefix }}.{{ dns_domain }} }
 
 backend sso_cluster
     option forwardfor
@@ -33,3 +35,13 @@ backend sso_cluster
 backend vault_cluster
     option forwardfor
     server vault_node1 {{ vault.ip }}:{{ vault.vault_port }} ssl verify required ca-file /etc/pki/tls/certs/ca-bundle.crt sni str({{ vault.hostname }}.{{ dns_domain }}) check check-ssl
+
+backend harbor_cluster
+    option forwardfor
+    timeout server 15m
+    server harbor_node1 {{ harbor.ip }}:{{ harbor.harbor_port }} ssl verify required ca-file /etc/pki/tls/certs/ca-bundle.crt sni str({{ harbor.hostname }}.{{ dns_domain }}) check check-ssl
+
+backend forgejo_cluster
+    option forwardfor
+    timeout server 15m
+    server forgejo_node1 {{ forgejo.ip }}:{{ forgejo.forgejo_port }} ssl verify required ca-file /etc/pki/tls/certs/ca-bundle.crt sni str({{ forgejo.hostname }}.{{ dns_domain }}) check check-ssl

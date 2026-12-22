@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run the Forgejo CLI as the service user with the same environment as the service.
+# Used by Ansible (bootstrap admin) and Terraform (runner registration).
+exec runuser -u {{ forgejo_user }} -- env \
+  USER={{ forgejo_user }} HOME={{ forgejo_home }} \
+  FORGEJO_WORK_DIR={{ forgejo_data_dir }} \
+  PGSSLROOTCERT=/etc/pki/ca-trust/source/anchors/lab-root-ca.pem \
+  /usr/local/bin/forgejo --work-path {{ forgejo_data_dir }} --config {{ forgejo_config_dir }}/app.ini "$@"

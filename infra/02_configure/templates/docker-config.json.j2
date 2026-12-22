@@ -1,0 +1,7 @@
+{
+  "auths": {
+    "{{ harbor_registry }}": {
+      "auth": "{{ (vault_secrets['harbor-ci']['username'] ~ ':' ~ vault_secrets['harbor-ci']['password']) | b64encode }}"
+    }
+  }
+}

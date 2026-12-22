@@ -53,9 +53,17 @@ terraform {
       source  = "cyrilgdn/postgresql"
       version = "~> 1.26"
     }
-    keycloak = {                      # <-- NOWE
+    keycloak = {
       source  = "keycloak/keycloak"
       version = "~> 5.0"
+    }
+    harbor = {
+      source  = "goharbor/harbor"
+      version = "~> 3.10"
+    }
+    forgejo = {
+      source  = "svalabs/forgejo"
+      version = "~> 1.7"
     }
   }
 }

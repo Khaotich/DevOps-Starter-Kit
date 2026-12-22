@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# stack_guard.sh <vault|keycloak|postgres>
+# stack_guard.sh <vault|keycloak|postgres|harbor|forgejo>
 # Exit 0 only if everything the Terraform stack needs for `destroy` is reachable.
 # Used by infra/tasks/terragrunt.yml before destroying the Vault/OIDC/PostgreSQL stacks.
 set -u
-what="${1:?usage: stack_guard.sh vault|keycloak|postgres}"
+what="${1:?usage: stack_guard.sh vault|keycloak|postgres|harbor|forgejo}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 
 # val <config file under config/> <key>  -> value of a simple "key: value" line
@@ -32,6 +32,16 @@ case "$what" in
         -i "$key" "$(val common.yml ssh_username)@$(val services/postgresql.yml ip)" \
         'timeout 3 bash -c "echo > /dev/tcp/127.0.0.1/5432"' 2>/dev/null \
       || warn "PostgreSQL is not reachable over SSH"
+    ;;
+  harbor)
+    hb="https://$(val services/harbor.yml harbor_service_name).${prefix}.${domain}"
+    curl -fsS --max-time 5 --cacert "$repo/pki/root.crt" -o /dev/null "$hb/api/v2.0/ping" 2>/dev/null \
+      || warn "Harbor at $hb is not reachable"
+    ;;
+  forgejo)
+    fg="https://$(val services/forgejo.yml forgejo_service_name).${prefix}.${domain}"
+    curl -fsS --max-time 5 --cacert "$repo/pki/root.crt" -o /dev/null "$fg/api/healthz" 2>/dev/null \
+      || warn "Forgejo at $fg is not reachable"
     ;;
   *) warn "unknown target '$what'" ;;
 esac

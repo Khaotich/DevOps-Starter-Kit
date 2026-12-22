@@ -46,6 +46,24 @@ tasks:
     cmds:
       - ansible-playbook playbooks/sso.yml
 
+  harbor:
+    desc: "Harbor Configure (after terragrunt:apply-02c-postgres-config)"
+    dir: '{{.ANSIBLE_DIR}}'
+    cmds:
+      - ansible-playbook playbooks/harbor.yml
+
+  forgejo:
+    desc: "Forgejo install (after terragrunt:apply-02c-postgres-config; configuration is Terraform: 03b)"
+    dir: '{{.ANSIBLE_DIR}}'
+    cmds:
+      - ansible-playbook playbooks/forgejo.yml
+
+  runner:
+    desc: "Forgejo runner VM (after terragrunt:apply-03b-forgejo-config)"
+    dir: '{{.ANSIBLE_DIR}}'
+    cmds:
+      - ansible-playbook playbooks/runner.yml
+
   00-ansible-prepare:
     desc: "Install Ansible libs and required collections"
     dir: '{{.ANSIBLE_DIR}}'

@@ -40,16 +40,25 @@ tasks:
       - task: terragrunt:apply-01-dns
       - task: terragrunt:validate-02-core-services
       - task: terragrunt:apply-02-core-services
+      - task: terragrunt:validate-03-automation
+      - task: terragrunt:apply-03-automation
       - task: ansible:vault
       - task: terragrunt:apply-02a-vault-config
       - task: ansible:02-core-services
       - task: terragrunt:validate-02c-postgres-config
       - task: terragrunt:apply-02c-postgres-config
       - task: ansible:sso
+      - task: ansible:harbor
       - task: terragrunt:validate-02d-keycloak-config
       - task: terragrunt:apply-02d-keycloak-config
+      - task: terragrunt:validate-03a-harbor-config
+      - task: terragrunt:apply-03a-harbor-config
       - task: terragrunt:validate-02b-vault-oidc
       - task: terragrunt:apply-02b-vault-oidc
+      - task: ansible:forgejo
+      - task: terragrunt:validate-03b-forgejo-config
+      - task: terragrunt:apply-03b-forgejo-config
+      - task: ansible:runner
 
   bootstrap-destroy:
     desc: "Destroy all infrastructure and clean up state"

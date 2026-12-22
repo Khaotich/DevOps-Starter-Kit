@@ -1,0 +1,10 @@
+- name: Reconfigure Harbor
+  ansible.builtin.shell: |
+    set -e
+    docker compose down
+    ./prepare {{ '--with-trivy' if harbor_trivy_enabled else '' }}
+    install -D -m 0644 /etc/pki/ca-trust/source/anchors/lab-root-ca.pem common/config/shared/trust-certificates/custom-ca.crt
+    docker compose up -d
+  args:
+    chdir: "{{ harbor_install_dir }}/harbor"
+  when: harbor_installer is not changed

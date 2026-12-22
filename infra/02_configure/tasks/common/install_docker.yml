@@ -1,0 +1,80 @@
+- name: Install required packages
+  ansible.builtin.dnf:
+    name:
+      - dnf-plugins-core
+      - iptables-nft
+      - kernel-modules-extra
+    state: present
+
+- name: Check that the running kernel can load xt_addrtype (dry run)
+  ansible.builtin.command: modprobe -n xt_addrtype
+  register: docker_addrtype_probe
+  changed_when: false
+  failed_when: false
+
+- name: Upgrade the kernel to match kernel-modules-extra
+  ansible.builtin.dnf:
+    name:
+      - kernel
+      - kernel-modules-extra
+    state: latest
+  when: docker_addrtype_probe.rc != 0
+
+- name: Reboot into the kernel that has the netfilter modules
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when: docker_addrtype_probe.rc != 0
+
+- name: Load the kernel modules Docker needs now and on every boot
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+    persistent: present
+  loop:
+    - overlay
+    - br_netfilter
+    - xt_addrtype
+
+- name: Import the Docker CE repository signing key
+  ansible.builtin.rpm_key:
+    key: https://download.docker.com/linux/rocky/gpg
+    state: present
+
+- name: Add the Docker CE repository
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/rocky/docker-ce.repo
+    dest: /etc/yum.repos.d/docker-ce.repo
+    mode: '0644'
+
+- name: Install Docker Engine and the compose plugin
+  ansible.builtin.dnf:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+
+- name: Clear the failed state of the Docker units from earlier attempts
+  ansible.builtin.command: systemctl reset-failed docker.service docker.socket
+  changed_when: false
+  failed_when: false
+
+- name: Enable and start Docker
+  block:
+    - name: Enable and start Docker
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+  rescue:
+    - name: Collect the Docker daemon log
+      ansible.builtin.command: journalctl -u docker.service -n 40 --no-pager -o cat
+      register: docker_journal
+      changed_when: false
+
+    - name: Fail with the real reason (journalctl in the terminal truncates long lines)
+      ansible.builtin.fail:
+        msg: |
+          Docker did not start. Last lines of the daemon log:
+          {{ docker_journal.stdout }}

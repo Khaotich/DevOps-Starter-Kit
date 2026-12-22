@@ -1,0 +1,41 @@
+hostname: "harbor"
+description: "harbor"
+id: 1007
+qcow2_file: "rocky-10.1-base-stable"
+
+cores: 2
+ram_memory: 3072
+disk_size_gb: 40
+
+ip: "10.0.0.11"
+user: "khaotic"
+
+harbor_version: "2.16.0"
+harbor_installer_sha256: ""
+harbor_install_dir: "/opt"
+harbor_data_dir: "/data"
+harbor_service_name: "harbor"
+harbor_port: 443
+harbor_tls_dir: /etc/harbor/tls
+harbor_db_name: "harbor"
+harbor_db_user: "harbor"
+harbor_client_id: "harbor"
+harbor_admin_user: "admin"
+harbor_trivy_enabled: true
+harbor_oidc_admin_group: "harbor-admins"
+harbor_admins:
+  - "admin"
+
+harbor_proxy_registries:
+  dockerhub:
+    provider: docker-hub
+    endpoint: https://hub.docker.com
+  ghcr:
+    provider: github-ghcr
+    endpoint: https://ghcr.io
+  quay:
+    provider: docker-registry
+    endpoint: https://quay.io
+  k8s:
+    provider: docker-registry
+    endpoint: https://registry.k8s.io

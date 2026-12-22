@@ -3,6 +3,8 @@ locals {
 
   generated_secrets = {
     keycloak = ["client_secret", "admin_password", "db_password"]
+    harbor   = ["client_secret", "admin_password", "db_password"]
+    forgejo  = ["admin_password", "db_password", "client_secret"]
     postgres = ["admin_password"]
   }
   generated_fields = toset(flatten([

@@ -1,0 +1,89 @@
+- name: Install gnupg
+  ansible.builtin.dnf:
+    name: gnupg2
+    state: present
+
+- name: Create a private working directory for the download
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: gpgdl.
+  register: gv_tmp
+
+- name: Verified download
+  block:
+    - name: Download the file and its signature
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ gv_tmp.path }}/{{ item.name }}"
+        mode: '0600'
+        timeout: 300
+      loop:
+        - { url: "{{ gv_url }}", name: payload }
+        - { url: "{{ gv_url }}.asc", name: payload.asc }
+      loop_control:
+        label: "{{ item.url }}"
+
+    - name: Create the throw-away keyring directory
+      ansible.builtin.file:
+        path: "{{ gv_tmp.path }}/gnupg"
+        state: directory
+        mode: '0700'
+
+    # Plain HTTPS download of the key by fingerprint: no dirmngr / keyserver protocol needed
+    - name: Download the pinned signing key
+      ansible.builtin.get_url:
+        url: "https://keys.openpgp.org/vks/v1/by-fingerprint/{{ gv_fingerprint }}"
+        dest: "{{ gv_tmp.path }}/signing-key.asc"
+        mode: '0600'
+        timeout: 60
+      register: gv_key
+      retries: 3
+      delay: 5
+      until: gv_key is succeeded
+
+    - name: Import the key into the throw-away keyring
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --homedir
+          - "{{ gv_tmp.path }}/gnupg"
+          - --batch
+          - --import
+          - "{{ gv_tmp.path }}/signing-key.asc"
+      changed_when: false
+
+    - name: Verify the signature
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --homedir
+          - "{{ gv_tmp.path }}/gnupg"
+          - --batch
+          - --status-fd
+          - "1"
+          - --verify
+          - "{{ gv_tmp.path }}/payload.asc"
+          - "{{ gv_tmp.path }}/payload"
+      register: gv_verify
+      changed_when: false
+
+    - name: Require a good signature made by the pinned key
+      ansible.builtin.assert:
+        that:
+          - gv_verify.stdout is search('GOODSIG')
+          - gv_verify.stdout is search('VALIDSIG .*' ~ gv_fingerprint)
+        fail_msg: "Signature of {{ gv_url }} was not made by {{ gv_fingerprint }}"
+
+    - name: Install the verified file
+      ansible.builtin.copy:
+        src: "{{ gv_tmp.path }}/payload"
+        dest: "{{ gv_dest }}"
+        remote_src: true
+        owner: "{{ gv_owner | default('root') }}"
+        group: "{{ gv_group | default('root') }}"
+        mode: "{{ gv_mode | default('0755') }}"
+  always:
+    - name: Remove the working directory
+      ansible.builtin.file:
+        path: "{{ gv_tmp.path }}"
+        state: absent

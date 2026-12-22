@@ -34,6 +34,8 @@ locals {
   vault    = yamldecode(file("${local.repo_root}/config/services/vault.yml"))
   postgres = yamldecode(file("${local.repo_root}/config/services/postgresql.yml"))
   sso      = yamldecode(file("${local.repo_root}/config/services/sso.yml"))
+  harbor   = yamldecode(file("${local.repo_root}/config/services/harbor.yml"))
+  forgejo  = yamldecode(file("${local.repo_root}/config/services/forgejo.yml"))
 
   ssh_user    = local.base_config.ssh_username
   ssh_key     = pathexpand(local.base_config.ssh_private_file_path)
@@ -46,6 +48,20 @@ inputs = {
   root_ca_file = "${local.repo_root}/pki/root.crt"
 
   tunnel_port = local.tunnel_port
-  keycloak_db_user = local.sso.keycloak_db_user
-  keycloak_db_name = local.sso.keycloak_db_name
+
+  databases = {
+    keycloak = {
+      db_user = local.sso.keycloak_db_user
+      db_name = local.sso.keycloak_db_name
+    }
+    harbor = {
+      db_user    = local.harbor.harbor_db_user
+      db_name    = local.harbor.harbor_db_name
+      extensions = ["pg_trgm", "uuid-ossp"]
+    }
+    forgejo = {
+      db_user = local.forgejo.forgejo_db_user
+      db_name = local.forgejo.forgejo_db_name
+    }
+  }
 }

@@ -7,6 +7,8 @@
   vars:
     vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
     sso: "{{ lookup('ansible.builtin.file', '../../../config/services/sso.yml') | from_yaml }}"
+    harbor: "{{ lookup('ansible.builtin.file', '../../../config/services/harbor.yml') | from_yaml }}"
+    forgejo: "{{ lookup('ansible.builtin.file', '../../../config/services/forgejo.yml') | from_yaml }}"
     vault_secret_paths:
       - "postgres"
     agent_name: "{{ hostname }}"

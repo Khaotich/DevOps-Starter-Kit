@@ -1,0 +1,41 @@
+- name: Install the Forgejo runner VM (Docker, images only from Harbor)
+  hosts: host
+  gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/runner.yml
+  vars:
+    vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
+    forgejo: "{{ lookup('ansible.builtin.file', '../../../config/services/forgejo.yml') | from_yaml }}"
+    harbor: "{{ lookup('ansible.builtin.file', '../../../config/services/harbor.yml') | from_yaml }}"
+    vault_secret_paths:
+      - "forgejo-runner"
+      - "harbor-ci"
+    forgejo_public_fqdn: "{{ forgejo.forgejo_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"
+    harbor_registry: "{{ harbor.harbor_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"
+
+  tasks:
+    - name: Load Ansible Credentials
+      ansible.builtin.include_tasks: ../tasks/common/load_ansible_creds.yml
+
+    - name: Fetch required secrets from Vault
+      ansible.builtin.include_tasks: ../tasks/common/load_secrets_vault.yml
+
+    - name: Wait for ssh to accept connections
+      import_tasks: ../tasks/common/wait_ssh.yml
+
+    - name: Wait for cloud-init to be fully ready
+      import_tasks: ../tasks/common/wait_cloud_init.yml
+
+    - name: Install lab root CA
+      import_tasks: ../tasks/common/install_root_ca.yml
+
+    - name: Grow the root filesystem to the full VM disk
+      ansible.builtin.import_tasks: ../tasks/common/grow_root_disk.yml
+
+    - name: Install the Forgejo runner
+      ansible.builtin.import_tasks: ../tasks/runner/install_runner.yml
+
+  handlers:
+    - name: Load runner handlers
+      ansible.builtin.import_tasks: ../handlers/runner.yml
