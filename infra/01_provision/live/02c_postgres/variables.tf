@@ -11,16 +11,12 @@ variable "tunnel_port" {
   description = "Local end of the SSH tunnel to PostgreSQL (see terragrunt.hcl hooks)"
 }
 
-variable "keycloak_db_user" {
-  type = string
-}
-
-variable "keycloak_db_name" {
-  type = string
-}
-
-variable "keycloak_db_password_version" {
-  type        = number
-  default     = 1
-  description = "Bump to push a rotated secret/keycloak db_password to the role (write-only password)"
+variable "databases" {
+  type = map(object({
+    db_name          = string
+    db_user          = string
+    password_version = optional(number, 1)
+    extensions       = optional(list(string), [])
+  }))
+  description = "Application databases. Key = Vault path secret/<key> holding db_password. Bump password_version to push a rotated password (write-only attribute)."
 }

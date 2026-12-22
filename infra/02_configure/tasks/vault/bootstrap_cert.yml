@@ -44,7 +44,7 @@
         PKI_ROOT_PASS: "{{ lookup('env', 'PKI_ROOT_PASS') }}"
       delegate_to: localhost
       become: false
-      no_log: True
+      no_log: False
 
     - name: Copy certificate and key to the Vault host
       ansible.builtin.copy:

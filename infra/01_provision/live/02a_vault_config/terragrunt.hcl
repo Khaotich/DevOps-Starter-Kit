@@ -18,6 +18,8 @@ locals {
   haproxy  = yamldecode(file("${local.repo_root}/config/services/haproxy.yml"))
   postgres = yamldecode(file("${local.repo_root}/config/services/postgresql.yml"))
   sso      = yamldecode(file("${local.repo_root}/config/services/sso.yml"))
+  harbor   = yamldecode(file("${local.repo_root}/config/services/harbor.yml"))
+  forgejo  = yamldecode(file("${local.repo_root}/config/services/forgejo.yml"))
 }
 
 inputs = {
@@ -34,5 +36,7 @@ inputs = {
     haproxy    = local.haproxy.ip
     postgresql = local.postgres.ip
     keycloak   = local.sso.ip
+    harbor     = local.harbor.ip
+    forgejo    = local.forgejo.ip
   }
 }

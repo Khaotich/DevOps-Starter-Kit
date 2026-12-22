@@ -97,6 +97,7 @@
     name:
       - postgresql18-server
       - postgresql18
+      - postgresql18-contrib
       - python3-psycopg2
     state: present
 
@@ -190,14 +191,20 @@
     path: "{{ postgres_data_dir }}/{{ postgres_version }}/data/pg_hba.conf"
     block: |
       hostssl  {{ sso.keycloak_db_name }}  {{ sso.keycloak_db_user }}  {{ sso.ip }}/32  scram-sha-256
+      hostssl  {{ harbor.harbor_db_name }}  {{ harbor.harbor_db_user }}  {{ harbor.ip }}/32  scram-sha-256
+      hostssl  {{ forgejo.forgejo_db_name }}  {{ forgejo.forgejo_db_user }}  {{ forgejo.ip }}/32  scram-sha-256
   notify: Restart PostgreSQL
 
-- name: Allow PostgreSQL only from Keycloak
+- name: Allow PostgreSQL only from the application hosts (Keycloak, Harbor, Forgejo)
   ansible.posix.firewalld:
-    rich_rule: 'rule family="ipv4" source address="{{ sso.ip }}/32" service name="postgresql" accept'
+    rich_rule: 'rule family="ipv4" source address="{{ item }}/32" service name="postgresql" accept'
     permanent: true
     state: enabled
     immediate: true
+  loop:
+    - "{{ sso.ip }}"
+    - "{{ harbor.ip }}"
+    - "{{ forgejo.ip }}"
 
 - name: Allow Terraform admin access through the SSH tunnel (localhost only)
   ansible.builtin.blockinfile:

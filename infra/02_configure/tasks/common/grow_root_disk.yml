@@ -1,0 +1,47 @@
+- name: Collect the root storage layout (VG, LV, PV, disk, partition number)
+  ansible.builtin.shell:
+    cmd: |
+      set -eu -o pipefail
+      lv=$(findmnt -no SOURCE /)
+      read -r vg lvname < <(lvs --noheadings -o vg_name,lv_name "$lv")
+      pv=$(pvs --noheadings -o pv_name -S "vg_name=$vg" | head -n1 | xargs)
+      disk=$(lsblk -no PKNAME "$pv" | head -n1 | xargs)
+      part=$(basename "$pv" | grep -o '[0-9]*$')
+      echo "$lv $vg $pv /dev/$disk $part"
+    executable: /bin/bash
+  register: root_layout
+  changed_when: false
+
+- name: Set the root storage facts
+  ansible.builtin.set_fact:
+    root_lv_path: "{{ root_layout.stdout.split()[0] }}"
+    root_vg: "{{ root_layout.stdout.split()[1] }}"
+    root_pv: "{{ root_layout.stdout.split()[2] }}"
+    root_disk: "{{ root_layout.stdout.split()[3] }}"
+    root_part: "{{ root_layout.stdout.split()[4] }}"
+
+- name: Make sure the root layout was detected correctly
+  ansible.builtin.assert:
+    that:
+      - root_disk is match('^/dev/')
+      - root_part is match('^[0-9]+$')
+    fail_msg: "Unexpected root layout (lv vg pv disk part): {{ root_layout.stdout }}"
+
+- name: Grow the PV partition to the end of the disk
+  ansible.builtin.command: "growpart {{ root_disk }} {{ root_part }}"
+  register: root_growpart
+  changed_when: root_growpart.rc == 0
+  failed_when: root_growpart.rc not in [0, 1]
+
+- name: Resize the physical volume
+  ansible.builtin.command: "pvresize {{ root_pv }}"
+  changed_when: false
+
+- name: Read the free space in the volume group
+  ansible.builtin.command: "vgs --noheadings --nosuffix --units b -o vg_free {{ root_vg }}"
+  register: root_vg_free
+  changed_when: false
+
+- name: Extend the root logical volume and its filesystem
+  ansible.builtin.command: "lvextend --resizefs -l +100%FREE {{ root_lv_path }}"
+  when: (root_vg_free.stdout | trim | int) > 0

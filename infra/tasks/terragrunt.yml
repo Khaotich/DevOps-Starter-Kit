@@ -58,9 +58,39 @@ tasks:
     cmds:
       - terragrunt run --non-interactive -- apply -auto-approve
 
+  validate-03-automation:
+    desc: "Terragrunt Validate Automation VMs (Harbor, Forgejo, runner)"
+    dir: '{{.TERRAGRUNT_DIR}}/03_repository'
+    cmds:
+      - terragrunt run --non-interactive -- validate
+
+  apply-03-automation:
+    desc: "Terragrunt Apply Automation VMs (Harbor, Forgejo, runner)"
+    dir: '{{.TERRAGRUNT_DIR}}/03_repository'
+    cmds:
+      - terragrunt run --non-interactive -- apply -auto-approve
+
+  destroy-03-automation:
+    desc: "Terragrunt Destroy Automation VMs"
+    dir: '{{.TERRAGRUNT_DIR}}/03_repository'
+    cmds:
+      - terragrunt run --non-interactive -- destroy -auto-approve
+
   validate-02a-vault-config:
     desc: "Terragrunt Validate Vault configuration"
     dir: '{{.TERRAGRUNT_DIR}}/02a_vault_config'
+    cmds:
+      - terragrunt run --non-interactive -- validate
+
+  validate-02d-keycloak-config:
+    desc: "Terragrunt Validate Keycloak configuration"
+    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
+    cmds:
+      - terragrunt run --non-interactive -- validate
+
+  validate-03a-harbor-config:
+    desc: "Terragrunt Validate Harbor configuration"
+    dir: '{{.TERRAGRUNT_DIR}}/03a_harbor_config'
     cmds:
       - terragrunt run --non-interactive -- validate
 
@@ -81,8 +111,41 @@ tasks:
     cmds:
       - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
 
+  apply-02d-keycloak-config:
+    desc: "Terragrunt Apply Keycloak configuration (clients; after ansible:sso)"
+    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
+    preconditions:
+      - sh: test -s /dev/shm/vault_root_token
+        msg: "missing /dev/shm/vault_root_token (run: task ansible:vault)"
+    cmds:
+      - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
+
+  apply-03a-harbor-config:
+    desc: "Terragrunt Apply Harbor configuration (OIDC, proxy caches, projects; after ansible:harbor + 02d)"
+    dir: '{{.TERRAGRUNT_DIR}}/03a_harbor_config'
+    preconditions:
+      - sh: test -s /dev/shm/vault_root_token
+        msg: "missing /dev/shm/vault_root_token (run: task ansible:vault)"
+    cmds:
+      - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
+
+  validate-03b-forgejo-config:
+    desc: "Terragrunt Validate Forgejo configuration"
+    dir: '{{.TERRAGRUNT_DIR}}/03b_forgejo_config'
+    cmds:
+      - terragrunt run --non-interactive -- validate
+
+  apply-03b-forgejo-config:
+    desc: "Terragrunt Apply Forgejo configuration (org, repos, runner, Actions secrets; after ansible:forgejo + 03a)"
+    dir: '{{.TERRAGRUNT_DIR}}/03b_forgejo_config'
+    preconditions:
+      - sh: test -s /dev/shm/vault_root_token
+        msg: "missing /dev/shm/vault_root_token (run: task ansible:vault)"
+    cmds:
+      - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
+
   apply-02b-vault-oidc:
-    desc: "Terragrunt Apply Vault OIDC (after ansible:sso)"
+    desc: "Terragrunt Apply Vault OIDC (after terragrunt:apply-02d-keycloak-config)"
     dir: '{{.TERRAGRUNT_DIR}}/02b_vault_oidc'
     preconditions:
       - sh: test -s /dev/shm/vault_root_token
@@ -105,20 +168,47 @@ tasks:
     cmds:
       - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
 
-  validate-02d-keycloak-config:
-    desc: "Terragrunt Validate Keycloak configuration"
-    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
+  destroy-02b-vault-oidc:
+    desc: "Terragrunt Destroy Vault OIDC (needs Vault + Keycloak up)"
+    dir: '{{.TERRAGRUNT_DIR}}/02b_vault_oidc'
     cmds:
-      - terragrunt run --non-interactive -- validate
+      - |
+        if bash ../../../../scripts/stack_guard.sh keycloak; then
+          VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- destroy -auto-approve
+        elif [ "{{.SOFT | default "false"}}" = "true" ]; then
+          echo "WARN: Vault/Keycloak not available - skipping 02b_vault_oidc (disappears with the VMs)"
+        else
+          echo "ERROR: Vault/Keycloak not available, refusing to touch 02b_vault_oidc" >&2; exit 1
+        fi
+      - rm -rf .terragrunt-cache
 
-  apply-02d-keycloak-config:
-    desc: "Terragrunt Apply Keycloak configuration (clients; after ansible:sso)"
-    dir: '{{.TERRAGRUNT_DIR}}/02d_keycloak_config'
-    preconditions:
-      - sh: test -s /dev/shm/vault_root_token
-        msg: "missing /dev/shm/vault_root_token (run: task ansible:vault)"
+  destroy-03b-forgejo-config:
+    desc: "Terragrunt Destroy Forgejo configuration (needs Vault + Forgejo up)"
+    dir: '{{.TERRAGRUNT_DIR}}/03b_forgejo_config'
     cmds:
-      - VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- apply -auto-approve
+      - |
+        if bash ../../../../scripts/stack_guard.sh forgejo; then
+          VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- destroy -auto-approve
+        elif [ "{{.SOFT | default "false"}}" = "true" ]; then
+          echo "WARN: Vault/Forgejo not available - skipping 03b_forgejo_config (disappears with the VMs)"
+        else
+          echo "ERROR: Vault/Forgejo not available, refusing to touch 03b_forgejo_config" >&2; exit 1
+        fi
+      - rm -rf .terragrunt-cache
+
+  destroy-03a-harbor-config:
+    desc: "Terragrunt Destroy Harbor configuration (needs Vault + Harbor up)"
+    dir: '{{.TERRAGRUNT_DIR}}/03a_harbor_config'
+    cmds:
+      - |
+        if bash ../../../../scripts/stack_guard.sh harbor; then
+          VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- destroy -auto-approve
+        elif [ "{{.SOFT | default "false"}}" = "true" ]; then
+          echo "WARN: Vault/Harbor not available - skipping 03a_harbor_config (disappears with the VMs)"
+        else
+          echo "ERROR: Vault/Harbor not available, refusing to touch 03a_harbor_config" >&2; exit 1
+        fi
+      - rm -rf .terragrunt-cache
 
   destroy-02d-keycloak-config:
     desc: "Terragrunt Destroy Keycloak configuration (needs Vault + Keycloak up)"
@@ -131,20 +221,6 @@ tasks:
           echo "WARN: Vault/Keycloak not available - skipping 02d_keycloak_config (disappears with the VMs)"
         else
           echo "ERROR: Vault/Keycloak not available, refusing to touch 02d_keycloak_config" >&2; exit 1
-        fi
-      - rm -rf .terragrunt-cache
-
-  destroy-02b-vault-oidc:
-    desc: "Terragrunt Destroy Vault OIDC (needs Vault + Keycloak up)"
-    dir: '{{.TERRAGRUNT_DIR}}/02b_vault_oidc'
-    cmds:
-      - |
-        if bash ../../../../scripts/stack_guard.sh keycloak; then
-          VAULT_TOKEN="$(cat /dev/shm/vault_root_token)" terragrunt run --non-interactive -- destroy -auto-approve
-        elif [ "{{.SOFT | default "false"}}" = "true" ]; then
-          echo "WARN: Vault/Keycloak not available - skipping 02b_vault_oidc (disappears with the VMs)"
-        else
-          echo "ERROR: Vault/Keycloak not available, refusing to touch 02b_vault_oidc" >&2; exit 1
         fi
       - rm -rf .terragrunt-cache
 
@@ -203,6 +279,10 @@ tasks:
   destroy:
     desc: "Destroy everything in reverse order of creation (config first, then VMs)"
     cmds:
+      - task: destroy-03b-forgejo-config
+        vars: { SOFT: "true" }
+      - task: destroy-03a-harbor-config
+        vars: { SOFT: "true" }
       - task: destroy-02b-vault-oidc
         vars: { SOFT: "true" }
       - task: destroy-02d-keycloak-config
@@ -211,6 +291,7 @@ tasks:
         vars: { SOFT: "true" }
       - task: destroy-02a-vault-config
         vars: { SOFT: "true" }
+      - task: destroy-03-automation
       - task: destroy-02-core-services
       - task: destroy-01-dns
       - task: destroy-01-network

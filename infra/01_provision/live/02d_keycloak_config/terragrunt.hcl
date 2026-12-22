@@ -14,8 +14,10 @@ locals {
   repo_root   = get_repo_root()
   base_config = yamldecode(file("${local.repo_root}/config/common.yml"))
 
-  vault = yamldecode(file("${local.repo_root}/config/services/vault.yml"))
-  sso   = yamldecode(file("${local.repo_root}/config/services/sso.yml"))
+  vault  = yamldecode(file("${local.repo_root}/config/services/vault.yml"))
+  sso    = yamldecode(file("${local.repo_root}/config/services/sso.yml"))
+  harbor = yamldecode(file("${local.repo_root}/config/services/harbor.yml"))
+  forgejo = yamldecode(file("${local.repo_root}/config/services/forgejo.yml"))
 
   domain = local.base_config.dns_domain
   prefix = local.base_config.dns_prefix
@@ -31,4 +33,14 @@ inputs = {
 
   vault_public_url = "https://${local.vault.vault_service_name}.${local.prefix}.${local.domain}"
   vault_client_id  = local.vault.vault_client_id
+
+  harbor_public_url  = "https://${local.harbor.harbor_service_name}.${local.prefix}.${local.domain}"
+  harbor_client_id   = local.harbor.harbor_client_id
+  harbor_admin_group = local.harbor.harbor_oidc_admin_group
+  harbor_admins      = local.harbor.harbor_admins
+
+  forgejo_public_url       = "https://${local.forgejo.forgejo_service_name}.${local.prefix}.${local.domain}"
+  forgejo_client_id        = local.forgejo.forgejo_client_id
+  forgejo_oidc_source_name = local.forgejo.forgejo_oidc_source_name
+  forgejo_admin_group      = local.forgejo.forgejo_oidc_admin_group
 }

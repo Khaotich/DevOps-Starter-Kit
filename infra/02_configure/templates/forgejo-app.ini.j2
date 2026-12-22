@@ -1,0 +1,62 @@
+; Managed by Ansible - bootstrap settings only (what Forgejo needs to start).
+; Everything that can be set through the API (orgs, repos, secrets, runners)
+; lives in Terraform: infra/01_provision/live/03b_forgejo_config
+APP_NAME  = Forgejo
+RUN_USER  = {{ forgejo_user }}
+RUN_MODE  = prod
+WORK_PATH = {{ forgejo_data_dir }}
+
+[server]
+PROTOCOL         = https
+DOMAIN           = {{ forgejo_public_fqdn }}
+ROOT_URL         = https://{{ forgejo_public_fqdn }}/
+HTTP_ADDR        = 0.0.0.0
+HTTP_PORT        = {{ forgejo_port }}
+CERT_FILE        = {{ forgejo_tls_dir }}/tls.crt
+KEY_FILE         = {{ forgejo_tls_dir }}/tls.key
+SSH_DOMAIN       = {{ hostname }}.{{ dns_domain }}
+SSH_PORT         = 22
+START_SSH_SERVER = false
+OFFLINE_MODE     = true
+LFS_START_SERVER = true
+LFS_JWT_SECRET_URI = file:{{ forgejo_config_dir }}/secrets/lfs_jwt_secret
+
+[database]
+DB_TYPE  = postgres
+HOST     = {{ postgres.hostname }}.{{ dns_domain }}:{{ postgres.postgres_db_port }}
+NAME     = {{ forgejo_db_name }}
+USER     = {{ forgejo_db_user }}
+PASSWD   = `{{ vault_secrets['forgejo']['db_password'] }}`
+SSL_MODE = verify-full
+
+[security]
+INSTALL_LOCK       = true
+SECRET_KEY_URI     = file:{{ forgejo_config_dir }}/secrets/secret_key
+INTERNAL_TOKEN_URI = file:{{ forgejo_config_dir }}/secrets/internal_token
+
+[oauth2]
+JWT_SECRET_URI = file:{{ forgejo_config_dir }}/secrets/oauth2_jwt_secret
+
+[service]
+# Accounts are created only through the external login (Keycloak)
+DISABLE_REGISTRATION             = false
+ALLOW_ONLY_EXTERNAL_REGISTRATION = true
+REQUIRE_SIGNIN_VIEW              = true
+DEFAULT_KEEP_EMAIL_PRIVATE       = true
+
+[oauth2_client]
+ENABLE_AUTO_REGISTRATION = true
+USERNAME                 = preferred_username
+
+[session]
+COOKIE_SECURE = true
+
+[actions]
+ENABLED = true
+
+[mailer]
+ENABLED = false
+
+[log]
+MODE  = console
+LEVEL = info

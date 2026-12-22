@@ -1,0 +1,36 @@
+hostname: "forgejo-runner"
+description: "forgejo-runner"
+id: 1009
+qcow2_file: "rocky-10.1-base-stable"
+
+cores: 2
+ram_memory: 2048
+disk_size_gb: 40
+
+ip: "10.0.0.13"
+user: "khaotic"
+
+forgejo_runner_version: ""
+forgejo_runner_gpg_fingerprint: "EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
+forgejo_runner_user: "runner"
+forgejo_runner_home: "/home/runner"
+forgejo_runner_name: "forgejo-runner"
+forgejo_runner_scope: ""
+forgejo_runner_capacity: 2
+forgejo_runner_container_network: "host"
+
+forgejo_runner_labels:
+  - name: "rocky"
+    image: "dockerhub/library/rockylinux:10"
+
+forgejo_runner_blocked_registries:
+  - registry-1.docker.io
+  - index.docker.io
+  - registry.hub.docker.com
+  - auth.docker.io
+  - production.cloudflare.docker.com
+  - ghcr.io
+  - quay.io
+  - registry.k8s.io
+  - gcr.io
+  - mcr.microsoft.com

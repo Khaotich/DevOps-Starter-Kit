@@ -19,6 +19,9 @@ locals {
   postgres = yamldecode(file("${local.repo_root}/config/services/postgresql.yml"))
   vault    = yamldecode(file("${local.repo_root}/config/services/vault.yml"))
   sso      = yamldecode(file("${local.repo_root}/config/services/sso.yml"))
+  harbor   = yamldecode(file("${local.repo_root}/config/services/harbor.yml"))
+  forgejo  = yamldecode(file("${local.repo_root}/config/services/forgejo.yml"))
+  runner   = yamldecode(file("${local.repo_root}/config/services/runner.yml"))
 }
 
 inputs = {
@@ -34,6 +37,9 @@ inputs = {
     (local.vault.hostname)    = local.vault.ip
     (local.sso.hostname)      = local.sso.ip
     (local.haproxy.hostname)  = local.haproxy.ip
+    (local.harbor.hostname)   = local.harbor.ip
+    (local.forgejo.hostname)  = local.forgejo.ip
+    (local.runner.hostname)   = local.runner.ip
   }
 
   # *.<dns_prefix>.<dns_domain> -> HAProxy (edge)

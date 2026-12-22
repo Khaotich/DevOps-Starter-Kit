@@ -8,9 +8,11 @@ ephemeral "vault_kv_secret_v2" "postgres" {
   name  = "postgres"
 }
 
-ephemeral "vault_kv_secret_v2" "keycloak" {
+ephemeral "vault_kv_secret_v2" "db" {
+  for_each = var.databases
+
   mount = "secret"
-  name  = "keycloak"
+  name  = each.key
 }
 
 provider "postgresql" {

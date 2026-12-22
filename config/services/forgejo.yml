@@ -1,0 +1,35 @@
+hostname: "forgejo"
+description: "forgejo"
+id: 1008
+qcow2_file: "rocky-10.1-base-stable"
+
+cores: 2
+ram_memory: 2048
+disk_size_gb: 30
+
+ip: "10.0.0.12"
+user: "khaotic"
+
+forgejo_version: "15.0.14"
+forgejo_gpg_fingerprint: "EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
+forgejo_service_name: "forgejo"
+forgejo_user: "git"
+forgejo_group: "git"
+forgejo_home: "/home/git"
+forgejo_data_dir: "/var/lib/forgejo"
+forgejo_config_dir: "/etc/forgejo"
+forgejo_tls_dir: "/etc/forgejo/tls"
+forgejo_port: 3000
+forgejo_db_name: "forgejo"
+forgejo_db_user: "forgejo"
+forgejo_admin_user: "forgejo-admin"
+forgejo_admin_email: "forgejo-admin@internal"
+forgejo_client_id: "forgejo"
+forgejo_oidc_source_name: "keycloak"
+forgejo_oidc_admin_group: "forgejo-admins"
+
+forgejo_org: "infra"
+forgejo_org_description: "Infrastructure as code"
+forgejo_repositories:
+  DevOps-Starter-Kit:
+    description: "Homelab IaC: Proxmox, Packer, Terragrunt, Ansible, Vault, Keycloak, Harbor, Forgejo"

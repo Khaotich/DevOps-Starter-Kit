@@ -1,0 +1,168 @@
+- name: Install git and git-lfs
+  ansible.builtin.dnf:
+    name:
+      - git
+      - git-lfs
+    state: present
+
+- name: Create the system group for Forgejo
+  ansible.builtin.group:
+    name: "{{ forgejo_group }}"
+    system: true
+    state: present
+
+- name: Create the system user for Forgejo (also the SSH user for git clone/push)
+  ansible.builtin.user:
+    name: "{{ forgejo_user }}"
+    group: "{{ forgejo_group }}"
+    comment: "Git Version Control"
+    shell: /bin/bash
+    home: "{{ forgejo_home }}"
+    create_home: true
+    system: true
+    state: present
+
+- name: Create the Forgejo data directory
+  ansible.builtin.file:
+    path: "{{ forgejo_data_dir }}"
+    state: directory
+    owner: "{{ forgejo_user }}"
+    group: "{{ forgejo_group }}"
+    mode: '0750'
+
+- name: Create the Forgejo configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ forgejo_group }}"
+    mode: '0750'
+  loop:
+    - "{{ forgejo_config_dir }}"
+    - "{{ forgejo_config_dir }}/secrets"
+
+- name: Install Vault Agent and issue the Forgejo certificate
+  ansible.builtin.import_tasks: ../common/install_vault_agent.yml
+
+- name: Read the installed Forgejo version
+  ansible.builtin.command: /usr/local/bin/forgejo --version
+  register: forgejo_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download and verify the Forgejo binary (GPG, pinned key)
+  ansible.builtin.include_tasks: ../common/download_gpg_verified.yml
+  vars:
+    gv_url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version }}/forgejo-{{ forgejo_version }}-linux-amd64"
+    gv_dest: /usr/local/bin/forgejo
+    gv_fingerprint: "{{ forgejo_gpg_fingerprint }}"
+    gv_mode: '0755'
+  when: forgejo_installed.rc != 0 or (forgejo_version not in forgejo_installed.stdout)
+
+- name: Schedule a restart after a binary install or upgrade
+  ansible.builtin.debug:
+    msg: "Forgejo {{ forgejo_version }} installed"
+  changed_when: forgejo_installed.rc != 0 or (forgejo_version not in forgejo_installed.stdout)
+  notify: Restart Forgejo
+
+- name: Generate the Forgejo secrets once (kept on the VM, referenced from app.ini by URI)
+  ansible.builtin.shell:
+    cmd: "umask 077 && /usr/local/bin/forgejo generate secret {{ item.kind }} > {{ forgejo_config_dir }}/secrets/{{ item.file }}"
+    creates: "{{ forgejo_config_dir }}/secrets/{{ item.file }}"
+  loop:
+    - { kind: SECRET_KEY,     file: secret_key }
+    - { kind: INTERNAL_TOKEN, file: internal_token }
+    - { kind: LFS_JWT_SECRET, file: lfs_jwt_secret }
+    - { kind: JWT_SECRET,     file: oauth2_jwt_secret }
+  loop_control:
+    label: "{{ item.file }}"
+  no_log: true
+
+- name: Make the generated secrets readable by Forgejo only
+  ansible.builtin.file:
+    path: "{{ forgejo_config_dir }}/secrets/{{ item }}"
+    owner: root
+    group: "{{ forgejo_group }}"
+    mode: '0640'
+  loop:
+    - secret_key
+    - internal_token
+    - lfs_jwt_secret
+    - oauth2_jwt_secret
+
+- name: Write app.ini
+  ansible.builtin.template:
+    src: ../../templates/forgejo-app.ini.j2
+    dest: "{{ forgejo_config_dir }}/app.ini"
+    owner: root
+    group: "{{ forgejo_group }}"
+    mode: '0640'
+  no_log: true
+  notify: Restart Forgejo
+
+- name: Install the Forgejo CLI wrapper (service user + service environment)
+  ansible.builtin.template:
+    src: ../../templates/forgejo-admin.sh.j2
+    dest: /usr/local/sbin/forgejo-admin
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Install the Forgejo systemd unit
+  ansible.builtin.template:
+    src: ../../templates/forgejo.service.j2
+    dest: /etc/systemd/system/forgejo.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Forgejo
+
+- name: Enable and start Forgejo
+  ansible.builtin.systemd:
+    name: forgejo
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Open the Forgejo HTTPS port in firewalld
+  ansible.posix.firewalld:
+    port: "{{ forgejo_port }}/tcp"
+    permanent: true
+    state: enabled
+    immediate: true
+
+- name: Apply pending restarts before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until Forgejo reports healthy
+  ansible.builtin.uri:
+    url: "https://{{ hostname }}.{{ dns_domain }}:{{ forgejo_port }}/api/healthz"
+    status_code: [200]
+  register: forgejo_health
+  until: forgejo_health.status == 200
+  retries: 30
+  delay: 5
+  changed_when: false
+
+- name: List the existing administrators
+  ansible.builtin.command: /usr/local/sbin/forgejo-admin admin user list --admin
+  register: forgejo_admins
+  changed_when: false
+
+- name: Create the bootstrap administrator (everything else is configured by Terraform)
+  ansible.builtin.command:
+    argv:
+      - /usr/local/sbin/forgejo-admin
+      - admin
+      - user
+      - create
+      - --admin
+      - --username
+      - "{{ forgejo_admin_user }}"
+      - --email
+      - "{{ forgejo_admin_email }}"
+      - --password
+      - "{{ vault_secrets['forgejo']['admin_password'] }}"
+      - --must-change-password=false
+  when: forgejo_admin_user not in forgejo_admins.stdout
+  no_log: true

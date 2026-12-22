@@ -1,0 +1,51 @@
+- name: Install Forgejo (configuration is managed by Terraform, see live/03b_forgejo_config)
+  hosts: host
+  gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/forgejo.yml
+  vars:
+    postgres: "{{ lookup('ansible.builtin.file', '../../../config/services/postgresql.yml') | from_yaml }}"
+    vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
+    vault_secret_paths:
+      - "forgejo"
+    forgejo_public_fqdn: "{{ forgejo_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"
+    agent_name: "{{ hostname }}"
+    agent_certs:
+      - name: forgejo
+        cn: "{{ hostname }}.{{ dns_domain }}"
+        alt_names: ["{{ forgejo_public_fqdn }}"]
+        ip_sans: ["{{ ip }}"]
+        reload: "systemctl restart forgejo || true"
+        outputs:
+          - { path: "{{ forgejo_tls_dir }}/tls.crt", owner: root, group: "{{ forgejo_group }}", mode: "0644", expr: '(printf "%s\n%s" .Cert .CA)' }
+          - { path: "{{ forgejo_tls_dir }}/tls.key", owner: root, group: "{{ forgejo_group }}", mode: "0640", expr: '.Key' }
+
+  tasks:
+    - name: Load Ansible Credentials
+      ansible.builtin.include_tasks: ../tasks/common/load_ansible_creds.yml
+
+    - name: Fetch required secrets from Vault
+      ansible.builtin.include_tasks: ../tasks/common/load_secrets_vault.yml
+
+    - name: Wait for ssh to accept connections
+      import_tasks: ../tasks/common/wait_ssh.yml
+
+    - name: Wait for cloud-init to be fully ready
+      import_tasks: ../tasks/common/wait_cloud_init.yml
+
+    - name: Install lab root CA
+      import_tasks: ../tasks/common/install_root_ca.yml
+
+    - name: Grow the root filesystem to the full VM disk
+      ansible.builtin.import_tasks: ../tasks/common/grow_root_disk.yml
+
+    - name: Install Forgejo
+      ansible.builtin.import_tasks: ../tasks/forgejo/install_forgejo.yml
+
+  handlers:
+    - name: Load Forgejo handlers
+      ansible.builtin.import_tasks: ../handlers/forgejo.yml
+
+    - name: Load Vault Agent handlers
+      ansible.builtin.import_tasks: ../handlers/vault_agent.yml

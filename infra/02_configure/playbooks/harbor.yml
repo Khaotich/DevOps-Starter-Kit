@@ -1,0 +1,54 @@
+- name: Install and configure Harbor
+  hosts: host
+  gather_facts: false
+  vars_files:
+    - ../../../config/common.yml
+    - ../../../config/services/harbor.yml
+  vars:
+    postgres: "{{ lookup('ansible.builtin.file', '../../../config/services/postgresql.yml') | from_yaml }}"
+    vault: "{{ lookup('ansible.builtin.file', '../../../config/services/vault.yml') | from_yaml }}"
+    vault_secret_paths:
+      - "harbor"
+    harbor_public_fqdn: "{{ harbor_service_name }}.{{ dns_prefix }}.{{ dns_domain }}"
+    agent_name: "{{ hostname }}"
+    agent_certs:
+      - name: harbor
+        cn: "{{ harbor_service_name }}.{{ dns_domain }}"
+        alt_names: ["{{ harbor_public_fqdn }}"]
+        ip_sans: ["{{ ip }}"]
+        reload: >-
+          install -D -o 10000 -g 10000 -m 0644 {{ harbor_tls_dir }}/tls.crt {{ harbor_data_dir }}/secret/cert/server.crt
+          && install -o 10000 -g 10000 -m 0600 {{ harbor_tls_dir }}/tls.key {{ harbor_data_dir }}/secret/cert/server.key
+          && { docker exec nginx nginx -s reload || true; }
+        outputs:
+          - { path: "{{ harbor_tls_dir }}/tls.crt", owner: root, group: root, mode: "0644", expr: '(printf "%s\n%s" .Cert .CA)' }
+          - { path: "{{ harbor_tls_dir }}/tls.key", owner: root, group: root, mode: "0600", expr: '.Key' }
+
+  tasks:
+    - name: Load Ansible Credentials
+      ansible.builtin.include_tasks: ../tasks/common/load_ansible_creds.yml
+
+    - name: Fetch required secrets from Vault
+      ansible.builtin.include_tasks: ../tasks/common/load_secrets_vault.yml
+
+    - name: Wait for ssh to accept connections
+      import_tasks: ../tasks/common/wait_ssh.yml
+
+    - name: Wait for cloud-init to be fully ready
+      import_tasks: ../tasks/common/wait_cloud_init.yml
+
+    - name: Install lab root CA
+      import_tasks: ../tasks/common/install_root_ca.yml
+
+    - name: Grow the root filesystem to the full VM disk
+      ansible.builtin.import_tasks: ../tasks/common/grow_root_disk.yml
+
+    - name: Install Harbor
+      ansible.builtin.import_tasks: ../tasks/harbor/install_harbor.yml
+
+  handlers:
+    - name: Load Harbor handlers
+      ansible.builtin.import_tasks: ../handlers/harbor.yml
+
+    - name: Load Vault Agent handlers
+      ansible.builtin.import_tasks: ../handlers/vault_agent.yml
